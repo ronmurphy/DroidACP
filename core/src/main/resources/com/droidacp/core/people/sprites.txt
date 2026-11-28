@@ -23,8 +23,27 @@
 #                          (a long hair's back is drawn first of all, under everything)
 #   letter <x> <y>         the shirt's letter, 3 x 5
 #   effect <name> <x> <y>  a bubble or sign
-# `eyes open|closed|down` picks the eyes; `head none` draws no person (an empty chair,
+# `eyes open|closed|down|up` picks the eyes; `head none` draws no person (an empty chair,
 # the break room).
+#
+# Animation. A `part` or `sign` may have `frame` blocks after its grid, each the grid's
+# height by its widest row, ended by a blank line. A frame says only what changes from the
+# one before: a letter paints, "." clears, "_" keeps. The grid is frame 0, and it's what a
+# still person shows (with animation off, or in an app that doesn't animate), so it's the
+# whole picture. `fps <n>` (1 to 30, else 4) is how many frames a second. The face's
+# `blink <closed ms> <every ms> <eyes...>` closes those eyes for a moment, so a pose
+# with them blinks. Readers that don't animate skip all this and draw frame 0. They read
+# frame rows as plain lines, so a row must never be a section keyword (`face`, `part`, ...)
+# or `grid`.
+#
+# The frame shown is worked out from the wall clock alone, so every app shows the same one
+# without talking to the others, with whole numbers only (64-bit):
+#   phase    = fnv1a32 of the person's PlasmaLLM tabId in UTF-8, unsigned (its sessionId
+#              without one): fnv1a32("") = 811c9dc5, ("a") = e40c292c, ("ofr") = b73a9cee
+#   t        = now_ms + phase   (milliseconds since 1970)
+#   frame    = (t * fps / 1000) mod (1 + the number of frame blocks)
+#   blinking = t mod <every ms> < <closed ms>
+# A frame of the wrong size makes its whole section still (preview.py stops on it).
 #
 # The options are what an agent picks once, for its own Pixel Person: skin, hair,
 # haircolor, accessories (up to 2), a letter (A-Z, 0-9 or none), a shirt colour, and a
@@ -156,6 +175,7 @@ eyes open 3,5 3,6 8,5 8,6
 eyes closed 2,6 3,6 8,6 9,6
 eyes down 3,6 8,6
 eyes up 3,5 8,5
+blink 150 4000 open up
 
 hair short
 grid front -1 -1
@@ -949,7 +969,9 @@ kkPPPPPPPPPPPPPPPPPPPkk.n.....n.
 
 # Bubbles and signs.
 
+# Asleep: nothing, then the small z, then the big Z too, held a moment.
 sign zzz
+fps 1
 grid front 0 0
 .....ZZZZ
 .......Z.
@@ -961,7 +983,42 @@ ZZZ......
 .Z.......
 ZZZ......
 
+frame
+_________
+_________
+_________
+_________
+_________
+_________
+_________
+_________
+_________
+
+frame
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+.........
+
+frame
+_________
+_________
+_________
+_________
+_________
+ZZZ______
+__Z______
+_Z_______
+ZZZ______
+
+# Thinking: one dot, two, three, over and over (ofr's frames).
 sign dots
+fps 2
 grid front 0 0
 ..kkkkkkk..
 .kWWWWWWWk.
@@ -972,6 +1029,28 @@ kWWWWWWWWWk
 ..kkkkkkk..
 .kWk.......
 ..k........
+
+frame
+___________
+___________
+___________
+_____W_W___
+___________
+___________
+___________
+___________
+___________
+
+frame
+___________
+___________
+___________
+_____k_____
+___________
+___________
+___________
+___________
+___________
 
 sign speech
 grid front 0 0

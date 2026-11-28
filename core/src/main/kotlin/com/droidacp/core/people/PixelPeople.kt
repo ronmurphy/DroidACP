@@ -24,6 +24,18 @@ data class Look(
 class Sprite(val width: Int, val height: Int, val pixels: IntArray)
 
 /**
+ * What moves in a pose at one moment ([PixelPeople.moment]): the frame each animated part or
+ * sign shows (keyed `part <name>` or `sign <name>`), and whether the eyes are blinking. Two
+ * equal moments draw the same picture, so a moment is a cache key. [STILL] is every drawing's
+ * first frame with the eyes as the pose has them: the people as they look without animation.
+ */
+data class Moment(val frames: Map<String, Int> = emptyMap(), val blinking: Boolean = false) {
+    companion object {
+        val STILL = Moment()
+    }
+}
+
+/**
  * The Pixel People: small people drawn from `sprites.txt`, one per agent, posed by what the
  * agent is doing. The file's format is described at its top; TabDesk reads the same file, so
  * keep this reader and `tools/pixelpeople/preview.py` in step with it.
@@ -41,6 +53,10 @@ class PixelPeople private constructor(
     private val poseDefs: Map<String, Section>,
     private val signs: Map<String, Grid>,
     private val glyphs: Map<Char, List<String>>,
+    private val animations: Map<String, Frames>,
+    private val blink: Blink?,
+    /** What's wrong with the file's frames or blink: each is drawn still instead. Empty for a good file. */
+    val problems: List<String>,
 ) {
     val poses: Set<String> get() = poseDefs.keys
     val skins: List<String> get() = options["skin"].orEmpty().keys.toList()
@@ -53,10 +69,67 @@ class PixelPeople private constructor(
     val agents: List<String> get() = agentColors.keys.toList()
     val letters: Set<Char> get() = glyphs.keys
 
-    /** [pose] drawn for [look]; an unknown pose is drawn as [IDLE_POSE], unknown options as their first. */
-    fun render(pose: String, look: Look): Sprite {
+    /**
+     * What [pose] shows at [nowMs] (the wall clock) for a person whose clock is [phase] ms ahead
+     * ([phaseOf] its tab): each animated part's and sign's frame, and whether it's blinking.
+     * Worked out from the clock alone, so the phone, the tablet and the laptop show the same
+     * frame without talking to each other, and a clock that jumps settles at once.
+     */
+    fun moment(pose: String, nowMs: Long, phase: Long): Moment {
+        val p = poseOf(pose)
+        val t = nowMs + phase
+        val frames = HashMap<String, Int>()
+        for (key in movingIn(p)) {
+            val f = animations.getValue(key)
+            frames[key] = Math.floorMod(Math.floorDiv(t * f.fps, 1000L), f.all.size.toLong()).toInt()
+        }
+        val b = blink
+        val blinking = b != null && blinks(p) && Math.floorMod(t, b.everyMs) < b.closedMs
+        return Moment(frames, blinking)
+    }
+
+    /**
+     * When (on the wall clock) [pose]'s picture next changes for a person at [phase]: the next
+     * frame's edge or the next blink's start or end. Null for a pose where nothing moves, which
+     * needs no clock at all.
+     */
+    fun nextChange(pose: String, nowMs: Long, phase: Long): Long? {
+        val p = poseOf(pose)
+        val t = nowMs + phase
+        var next = Long.MAX_VALUE
+        for (key in movingIn(p)) {
+            val fps = animations.getValue(key).fps
+            val k = Math.floorDiv(t * fps, 1000L) + 1
+            next = minOf(next, Math.floorDiv(k * 1000L + fps - 1, fps.toLong()))
+        }
+        val b = blink
+        if (b != null && blinks(p)) {
+            val r = Math.floorMod(t, b.everyMs)
+            next = minOf(next, t - r + if (r < b.closedMs) b.closedMs else b.everyMs)
+        }
+        return if (next == Long.MAX_VALUE) null else next - phase
+    }
+
+    private fun poseOf(pose: String): Section = poseDefs[pose] ?: poseDefs.getValue(IDLE_POSE)
+
+    // The animated parts and signs a pose draws, as Moment keys.
+    private fun movingIn(p: Section): Set<String> = p.lines.mapNotNullTo(LinkedHashSet()) { line ->
+        when (line.first()) {
+            "use" -> "part ${line[1]}"
+            "effect" -> "sign ${line[1]}"
+            else -> null
+        }?.takeIf { it in animations }
+    }
+
+    private fun blinks(p: Section): Boolean = p.pair("head") != null && (p.word("eyes") ?: "open") in blink?.eyes.orEmpty()
+
+    /**
+     * [pose] drawn for [look] at [moment] (still unless given); an unknown pose is drawn as
+     * [IDLE_POSE], unknown options as their first.
+     */
+    fun render(pose: String, look: Look, moment: Moment = Moment.STILL): Sprite {
         val px = IntArray(SIZE * SIZE)
-        val p = poseDefs[pose] ?: poseDefs.getValue(IDLE_POSE)
+        val p = poseOf(pose)
         val skin = options["skin"]?.get(look.skin) ?: options.getValue("skin").values.first()
         val hairColor = options["haircolor"]?.get(look.hairColor) ?: options.getValue("haircolor").values.first()
         val shirt = look.shirt?.let { options["shirt"]?.get(it) }?.let(::listOf) ?: colorsOf(look.agent)
@@ -99,15 +172,18 @@ class PixelPeople private constructor(
         }
 
         val head = p.pair("head")
-        val eyes = p.word("eyes") ?: "open"
+        val eyes = if (moment.blinking && blinks(p)) "closed" else p.word("eyes") ?: "open"
         val hair = hairs[look.hair] ?: hairs.values.first()
         if (head != null) {
             hair.grids.filter { it.label == "back" }.forEach { stamp(it.rows, head.first + it.x, head.second + it.y) }
         }
         for (line in p.lines) {
             when (line.first()) {
-                "use" -> (bottom?.grids?.firstOrNull { it.label == line[1] } ?: parts[line[1]])?.let {
+                // A bottom's grid stands in for a part of its name, and doesn't move.
+                "use" -> bottom?.grids?.firstOrNull { it.label == line[1] }?.let {
                     stamp(it.rows, line[2].toInt() + it.x, line[3].toInt() + it.y)
+                } ?: parts[line[1]]?.let {
+                    stamp(frameOf("part ${line[1]}", it, moment), line[2].toInt() + it.x, line[3].toInt() + it.y)
                 }
                 "grid" -> p.gridsByLine[line]?.let { stamp(it.rows, it.x, it.y) }
                 "@head" -> if (head != null) {
@@ -130,10 +206,16 @@ class PixelPeople private constructor(
                 "letter" -> look.letter?.uppercaseChar()?.let(glyphs::get)?.let { g ->
                     stamp(g.map { it.replace('#', 'L') }, line[1].toInt(), line[2].toInt())
                 }
-                "effect" -> signs[line[1]]?.let { stamp(it.rows, line[2].toInt(), line[3].toInt()) }
+                "effect" -> signs[line[1]]?.let { stamp(frameOf("sign ${line[1]}", it, moment), line[2].toInt(), line[3].toInt()) }
             }
         }
         return Sprite(SIZE, SIZE, px)
+    }
+
+    // The rows of [grid] at [moment]: its own (frame 0) unless the moment says another frame.
+    private fun frameOf(key: String, grid: Grid, moment: Moment): List<String> {
+        val i = moment.frames[key] ?: return grid.rows
+        return animations[key]?.all?.getOrNull(i) ?: grid.rows
     }
 
     /** The colours of an agent (its `agentFor` id), for its bar and its shirt until it chooses one. */
@@ -220,10 +302,18 @@ class PixelPeople private constructor(
 
     private class Grid(val label: String, val x: Int, val y: Int, val rows: MutableList<String> = mutableListOf())
 
+    /** A part's or sign's frames, each built whole ([all] 0 is its grid), shown [fps] a second. */
+    private class Frames(val all: List<List<String>>, val fps: Int)
+
+    /** The face's `blink`: [eyes] close for [closedMs] once every [everyMs]. */
+    private class Blink(val closedMs: Long, val everyMs: Long, val eyes: Set<String>)
+
     private class Section(val kind: String, val name: String, val args: List<String>) {
         val lines = mutableListOf<List<String>>()
         val grids = mutableListOf<Grid>()
         val gridsByLine = HashMap<List<String>, Grid>()
+        /** Its `frame` blocks, as written (only what changes). */
+        val frames = mutableListOf<Grid>()
 
         fun pair(key: String): Pair<Int, Int>? {
             val l = lines.firstOrNull { it.first() == key } ?: return null
@@ -241,6 +331,8 @@ class PixelPeople private constructor(
         const val BAR_WIDTH = 22
         const val BAR_HEIGHT = 4
         private const val DARK = 60.0
+        private const val DEFAULT_FPS = 4
+        private const val MAX_FPS = 30
 
         private val KINDS = setOf("palette", "option", "agent", "face", "hair", "accessory", "bottom", "part", "pose", "sign", "glyph")
 
@@ -297,6 +389,8 @@ class PixelPeople private constructor(
                         section.lines += w
                         section.gridsByLine[w] = grid
                     }
+                    // Kept apart from the grids, so a part or sign still has one grid.
+                    w[0] == "frame" -> grid = Grid("frame", 0, 0).also { (cur ?: error("a frame outside a section")).frames += it }
                     else -> (cur ?: error("\"$s\" outside a section")).lines += w
                 }
             }
@@ -312,7 +406,16 @@ class PixelPeople private constructor(
             val signs = HashMap<String, Grid>()
             val glyphs = HashMap<Char, List<String>>()
             var face: Section? = null
+            val animations = HashMap<String, Frames>()
+            val problems = mutableListOf<String>()
             for (sec in sections) {
+                if (sec.frames.isNotEmpty()) {
+                    if (sec.kind == "part" || sec.kind == "sign") {
+                        framesOf(sec, problems)?.let { animations["${sec.kind} ${sec.name}"] = it }
+                    } else {
+                        problems += "${sec.kind} ${sec.name}: only a part or a sign has frames"
+                    }
+                }
                 when (sec.kind) {
                     "palette" -> sec.lines.forEach { palette[it[0].single()] = it[1].toInt(16) }
                     "option" -> sec.lines.forEach {
@@ -331,10 +434,59 @@ class PixelPeople private constructor(
                     "glyph" -> glyphs[sec.name.single()] = sec.grids.single().rows
                 }
             }
+            val faceSection = face ?: error("no face in sprites.txt")
             return PixelPeople(
-                palette, options, shades, agents, face ?: error("no face in sprites.txt"), hairs, accessories, bottoms, parts, poses,
-                signs, glyphs,
+                palette, options, shades, agents, faceSection, hairs, accessories, bottoms, parts, poses,
+                signs, glyphs, animations, blinkOf(faceSection, problems), problems,
             )
+        }
+
+        /** fnv1a32 of [id]'s UTF-8, unsigned: a person's [moment] phase, the same in every app. */
+        fun phaseOf(id: String): Long {
+            var h = 0x811c9dc5L
+            for (b in id.encodeToByteArray()) {
+                h = ((h xor (b.toLong() and 0xFF)) * 0x01000193L) and 0xFFFFFFFFL
+            }
+            return h
+        }
+
+        /**
+         * A section's frames built whole: frame n is frame n-1 with the cells its block changes
+         * (a letter paints, `.` clears, `_` keeps). Every block is the grid's height by its widest
+         * row (shorter rows count as `.`-padded). One block of another size makes the whole
+         * section still, since the frames after it build on it.
+         */
+        private fun framesOf(sec: Section, problems: MutableList<String>): Frames? {
+            val base = sec.grids.single().rows
+            val w = base.maxOfOrNull { it.length } ?: return null
+            var prev = base.map { it.padEnd(w, '.') }
+            val all = mutableListOf<List<String>>(base.toList())
+            for ((i, f) in sec.frames.withIndex()) {
+                if (f.rows.size != base.size || f.rows.any { it.length != w }) {
+                    problems += "${sec.kind} ${sec.name}: frame ${i + 1} isn't $w x ${base.size}, so it stays still"
+                    return null
+                }
+                prev = prev.zip(f.rows) { was, row -> String(CharArray(w) { k -> if (row[k] == '_') was[k] else row[k] }) }
+                all += prev
+            }
+            val fps = sec.word("fps")
+            val n = fps?.toIntOrNull()?.takeIf { it in 1..MAX_FPS }
+            if (fps != null && n == null) problems += "${sec.kind} ${sec.name}: fps $fps isn't 1 to $MAX_FPS, so it's $DEFAULT_FPS"
+            return Frames(all, n ?: DEFAULT_FPS)
+        }
+
+        // The face's `blink <closed ms> <every ms> <eyes...>`, if it has a good one.
+        private fun blinkOf(face: Section, problems: MutableList<String>): Blink? {
+            val l = face.lines.firstOrNull { it.first() == "blink" } ?: return null
+            val closed = l.getOrNull(1)?.toLongOrNull()
+            val every = l.getOrNull(2)?.toLongOrNull()
+            val eyes = l.drop(3).toSet()
+            val hasClosed = face.lines.any { it.first() == "eyes" && it.getOrNull(1) == "closed" }
+            if (closed == null || every == null || closed <= 0 || every <= closed || eyes.isEmpty() || !hasClosed) {
+                problems += "face: \"${l.joinToString(" ")}\" isn't blink <closed ms> <every ms> <eyes...> with eyes closed, so no one blinks"
+                return null
+            }
+            return Blink(closed, every, eyes)
         }
 
         private fun shade(c: Int, f: Double): Int =

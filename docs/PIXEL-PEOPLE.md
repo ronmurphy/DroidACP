@@ -22,6 +22,9 @@ tapping an agent swaps to its chat."
   spinner when its agent works; tapping one brings it back. PlasmaLLM keeps who's on a break,
   so the phone, the tablet and its window agree, and brings one back by itself when its tab
   asks for approval or comes to the front.
+- **They move a little:** a thinking person's dots count up, a sleeper's Zzz rise, and
+  people with their eyes open or up blink for 150 ms every 4 s. There's no bobbing (it can
+  make someone motion-sick). See [Animation](#animation).
 - **The chat you're in** is highlighted. Its pose comes from what DroidACP sees of the
   chat itself (`ChatState.activity` in `core/.../people/Activity.kt`). The other tabs' poses
   come from PlasmaLLM's per-tab `activity` (protocol 9); before that, it's working or idle.
@@ -120,6 +123,41 @@ people from the same file.
   draws every pose; `sheet=looks` draws every hair style, accessory, shirt, bottom and
   bottom colour; `poses=think:talk scale=10` draws a few bigger; `bottom=skirt
   bottomcolor=denim` dresses them.
+- **Animation:** see below. `preview.py out.gif` animates the sheet; `now=<ms> tab=<id>`
+  draws one moment.
 - **Tests:** `PixelPeopleTest` draws every pose and option, and checks the shirts, the
   bottoms (navy pants until chosen, a dress in the shirt's colour), the default looks, the
   activity of a chat and the strip's people.
+
+## Animation
+
+Designed with ofr's Claude (OFR's own text sprites animate the same way), as simple as it
+could be:
+
+- **Frames, in `sprites.txt`.** A `part` or `sign` may have `frame` blocks after its grid,
+  each the grid's height by its widest row. A frame says only what changes from the one before
+  (a letter paints, `.` clears, `_` keeps), and `fps <n>` says how fast (4 if absent). The face's
+  `blink <closed ms> <every ms> <eyes...>` closes those eyes for a moment. So far: `sign dots`
+  (one dot, two, three, at 2 a second), `sign zzz` (nothing, the small z, then both, at 1 a
+  second), and `blink 150 4000 open up`.
+- **Still is unchanged.** The grid is frame 0, and a still person (animation off, or an app
+  that doesn't animate) shows exactly the drawing it always did. Readers that don't animate
+  read the frame blocks as plain lines and ignore them. `PixelAnimationTest` checks that every
+  pose and look draws pixel for pixel as the file without its frames does.
+- **The clock alone decides.** A person's phase is fnv1a32 of its PlasmaLLM `tabId` (its
+  `sessionId` without one), and the frame is `((now_ms + phase) * fps / 1000) mod frames`,
+  with whole numbers only. So the phone, the tablet and the laptop show the same frame
+  without talking to each other, and people don't blink together. The formula and test values
+  are at the top of `sprites.txt`.
+- **No clock when nothing moves.** `PixelPeople.moment(pose, now, phase)` says each moving
+  part's frame and whether it's blinking (a cache key for the picture), and `nextChange` says
+  when that next changes, or null for a still pose. The strip (`rememberMoment` in
+  `PeopleStrip.kt`) sleeps until then (a second at most), works the moment out again from the
+  clock each time it wakes, so a clock that jumps settles at once, and runs only while DroidACP
+  is in front with the strip on screen. People on a break and the room stay still.
+- **Android's *Remove animations*** (`ValueAnimator.areAnimatorsEnabled()`, read each time
+  DroidACP comes to the front) keeps everyone still.
+- **A bad frame stays still.** A frame of the wrong size makes its whole part or sign still,
+  since the frames after it build on it, and a bad `fps` or `blink` line falls back to 4 or
+  to no blink. `PixelPeople.problems` lists them, `PixelAnimationTest` wants none, and
+  `preview.py` stops on them.
