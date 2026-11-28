@@ -99,8 +99,10 @@ fun ProfilesScreen(
     onCopy: (Profile) -> Unit,
     onDelete: (Profile) -> Unit,
     onOpenLog: () -> Unit,
+    onCheckForUpdates: () -> Unit,
 ) {
     var helpOpen by rememberSaveable { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     // The agent waiting for "Delete?" to be confirmed (its id, which rememberSaveable can keep).
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(
@@ -110,6 +112,12 @@ fun ProfilesScreen(
                 actions = {
                     IconButton(onClick = { helpOpen = true }) { Icon(Icons.Default.Info, contentDescription = "How to set up") }
                     TextButton(onClick = onOpenLog) { Text("Log") }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Check for updates") }, onClick = { menuOpen = false; onCheckForUpdates() })
+                        }
+                    }
                 },
             )
         },
