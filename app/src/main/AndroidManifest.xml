@@ -17,6 +17,10 @@
         and you switch it on in Settings; older versions use the storage permission.
     -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- "Check for updates" installs DroidACP's newest release from GitHub. Android asks you once ("Install unknown apps"). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: DroidACP may update itself without Android asking "Update this app?" (no prompt for this one). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
@@ -86,6 +90,20 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Android's answer to "Check for updates"' install. -->
+        <receiver
+            android:name=".update.UpdateReceiver"
+            android:exported="false" />
+
+        <!-- Runs in the new version after an update: the tablet's relay connects again, and a notification opens the chat. -->
+        <receiver
+            android:name=".update.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

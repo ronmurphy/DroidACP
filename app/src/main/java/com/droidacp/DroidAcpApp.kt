@@ -27,6 +27,7 @@ import com.droidacp.data.ViewSettings
 import com.droidacp.service.AgentService
 import com.droidacp.service.Notifications
 import com.droidacp.tablet.TabDeskLink
+import com.droidacp.update.Updater
 import com.droidacp.widget.AgentWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,9 @@ class DroidAcpApp : Application() {
      */
     lateinit var tabDesk: TabDeskLink
         private set
+
+    /** "Check for updates": DroidACP's newest release from GitHub. */
+    val updater by lazy { Updater(this, appScope) }
 
     /** Asks a bridge which folders its computer has, for the folder picker. */
     val bridgeFolders by lazy { BridgeFolders(WebSocketTransport.defaultClient()) }
@@ -143,8 +147,8 @@ class DroidAcpApp : Application() {
         controller.connect(profile, resumeSessionId = profiles.lastSessionId(profile.id), resumeCwd = profiles.lastSessionCwd(profile.id))
 
     /**
-     * The device has started (plan D15): if the tablet's relay was on, connect it again, so
-     * the tablet is ready without opening DroidACP. A connection that fails (the network
+     * The device has started (plan D15), or DroidACP was updated: if the tablet's relay was on,
+     * connect it again, so the tablet is ready without opening DroidACP. A connection that fails (the network
      * isn't up yet) is tried again by itself, as for any drop. False if there's nothing to do.
      */
     fun connectAfterBoot(): Boolean {

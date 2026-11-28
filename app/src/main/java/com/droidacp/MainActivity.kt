@@ -48,6 +48,8 @@ import com.droidacp.ui.LogScreen
 import com.droidacp.ui.PreparedImage
 import com.droidacp.ui.ProfileEditScreen
 import com.droidacp.ui.ProfilesScreen
+import com.droidacp.ui.UpdateContext
+import com.droidacp.ui.UpdateDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,6 +92,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Android's "Install unknown apps" page: the update goes on if it's now allowed.
+        app.updater.resumed()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -287,6 +295,8 @@ class MainActivity : ComponentActivity() {
 
                 override fun setDeveloperView(on: Boolean) = app.view.setDeveloper(on)
 
+                override fun checkForUpdates() = app.updater.check()
+
                 override fun draftUsed() {
                     draft.value = null
                 }
@@ -308,6 +318,21 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+        val update by app.updater.state.collectAsStateWithLifecycle()
+        UpdateDialog(
+            state = update,
+            info = UpdateContext(
+                current = app.updater.currentVersion,
+                workingAgent = state.agentName.takeIf { state.isConnected && state.busy },
+                onComputer = state.profile?.isPlasmaLlm == true,
+                canNotify = Notifications.canNotify(this),
+            ),
+            onUpdate = { app.updater.update(it) },
+            onOpenSettings = { app.updater.openPermissionSettings(this) },
+            onCheckAgain = { app.updater.check() },
+            onDismiss = { app.updater.dismiss() },
+        )
 
         when (screen) {
             Screen.Profiles -> ProfilesScreen(
@@ -347,6 +372,7 @@ class MainActivity : ComponentActivity() {
                     logReturnTo = Screen.Profiles
                     screen = Screen.Log
                 },
+                onCheckForUpdates = { app.updater.check() },
             )
 
             Screen.Chat -> {

@@ -135,6 +135,9 @@ interface ChatActions {
     fun refreshTodo()
     fun closeTodo()
 
+    /** "Check for updates": DroidACP's newest release on GitHub, offered to download and install. */
+    fun checkForUpdates()
+
     /** The composer took the text of a message that couldn't be sent from a notification. */
     fun draftUsed()
     fun reconnect()
@@ -275,6 +278,7 @@ fun ChatScreen(
                                 DropdownMenuItem(text = { Text("Reconnect") }, onClick = { menuOpen = false; actions.reconnect() })
                             }
                             DropdownMenuItem(text = { Text("Protocol log") }, onClick = { menuOpen = false; actions.openLog() })
+                            DropdownMenuItem(text = { Text("Check for updates") }, onClick = { menuOpen = false; actions.checkForUpdates() })
                         }
                     }
                 },

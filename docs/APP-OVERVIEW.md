@@ -97,6 +97,49 @@ text field; the widget gets as close to the whole app as that allows:
 `DroidAcpApp` redraws the widget about once a second from `ChatState`; the rows
 are saved, so the last chat stays on the home screen after the app is closed.
 
+### Check for updates
+
+`app/.../update/`, after TabDesk's updater (its `Updates.kt`), with what its agent
+learned on real devices. **Check for updates** is in both ⋮ menus (the chat's
+and the agents screen's). It updates only when asked: there is no automatic
+check.
+
+1. **Check.** `Updater.check()` asks GitHub's `releases/latest` (with a
+   User-Agent; 403/429 means "GitHub is busy"). `core/.../update/Releases.kt`
+   (unit tested) reads the tag, the `.apk` asset, its size and its `digest`
+   (sha256, optional), and compares versions number by number.
+2. **What's new.** This comes from `compare/v<this>...v<newest>`: each merged
+   branch's summary ("Merge branch x: what"), newest first. Changes marked
+   `[skip ci]` are left out.
+3. **Can it update?** A copy not signed with the release key (a debug build) is
+   told it can't. Android would refuse a release over it.
+4. **Download and check** to `cacheDir/update`, with progress. Then:
+   - the SHA-256 must match GitHub's digest;
+   - the APK must be `com.droidacp`, with a higher versionCode;
+   - it must have the same signer as this copy.
+5. **Install.** First "Install unknown apps" (`canRequestPackageInstalls`), the
+   one time Android asks. The update goes on in `onResume` when it's allowed.
+   Then a `PackageInstaller` session with `USER_ACTION_NOT_REQUIRED`, which
+   needs `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. Without that permission, Android
+   16 asked "Update this app?", and then Play Protect offered a scan.
+   `UpdateReceiver` gets Android's answer:
+   - it opens Android's own dialog when Android still wants to ask;
+   - it puts the failure in words;
+   - after a Cancel in Android's dialog, it offers the update again.
+6. **Afterwards.** Android stops the app to replace it. `UpdatedReceiver`
+   (`MY_PACKAGE_REPLACED`) runs in the new version:
+   - it deletes the download;
+   - after DroidACP's own update, it posts "DroidACP updated to X". A tap
+     reconnects to the last chat. Android doesn't let an app open itself from
+     there.
+   - it connects the tablet's relay again, as after a reboot (plan D15).
+   The version being installed is saved with `commit()`, not `apply()`, because
+   the process can die before `apply()` writes.
+
+Tested on the TabDesk_A16 emulator (Android 16), from a release-signed 0.1.100
+to GitHub's 0.1.112, with the prompt and without it. The notification was tested
+with a later build installed over it, and a debug build was refused.
+
 ## ACP: what the client supports
 
 `AcpClient.kt` (client → agent) and `AcpTypes.kt` (parsing, deliberately

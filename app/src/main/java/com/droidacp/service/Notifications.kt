@@ -183,6 +183,17 @@ object Notifications {
             .build()
     }
 
+    /**
+     * DroidACP updated itself (from "Check for updates"). Android stops the app to replace it
+     * and doesn't let it open itself again, so this offers a tap back to the last chat.
+     */
+    fun showUpdated(context: Context, version: String) {
+        if (!canNotify(context)) return
+        val builder = event(context, "DroidACP updated to $version", "Tap to open your chat again.")
+            .setContentIntent(openApp(context, focusInput = false, requestCode = 6))
+        notify(context, builder.build())
+    }
+
     fun clearEvents(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancel(ID_EVENT)
     }

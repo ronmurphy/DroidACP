@@ -40,6 +40,13 @@ its messages are passed along in memory.
    installs from your browser.)
 2. Every push to the repo builds a new release through GitHub Actions
    (`.github/workflows/android.yml`), and newer builds install over older ones.
+3. To update later, choose **Check for updates** in the ⋮ menu (in a chat, or on the
+   agents screen). If a newer release is out, DroidACP lists what's new, downloads
+   it from GitHub, checks it and installs it. Android asks once to let DroidACP
+   install apps ("Install unknown apps"). DroidACP closes while it's replaced, and
+   a notification opens your chat again. A chat on a PlasmaLLM computer goes on
+   meanwhile. Test builds you made yourself (signed with the development key) can't
+   update themselves this way.
 
 Requires Android 8.0+; built for Android 15 (API 35).
 
