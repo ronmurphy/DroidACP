@@ -101,6 +101,8 @@ class DroidAcpApp : Application() {
         folders = FolderHistory(this)
         bookmarks = BookmarkStore(this)
         view = ViewSettings(this) { profiles.profiles.value.isNotEmpty() }
+        controller.historyLimit = view.historyLimit.value
+        appScope.launch { view.historyLimit.collect { controller.historyLimit = it } }
         agentApprovals = AgentApprovals(this)
         Notifications.createChannels(this)
         registerActivityLifecycleCallbacks(ForegroundTracker())

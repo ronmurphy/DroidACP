@@ -307,6 +307,7 @@ TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
   - don't open a chat that's still running in a terminal on the computer: two Claude processes would then work on it. PlasmaLLM (protocol 3) catches this: it says where the chat is open, and offers to close that Claude first, while it's idle;
   - nothing of the chat you leave carries over: its permission questions are cancelled, anything it still sends is ignored, and the agent is told to close it (`session/close`, when it supports that) so it frees what it held. Each chat has its own context on the agent, and a chat you've left costs no tokens.
 - **A project's to-do list** (PlasmaLLM, protocol 17): ⋮ → *To do list* shows the chat's folder's TASKLIST.md, the list PlasmaLLM's To do tab and its agents keep. Open items first (tap one for its notes), *Done* for the rest, *The file* for the Markdown as it is. It's read again by itself when it changes on the computer. Read only for now
+- **A shorter history** (PlasmaLLM, protocol 22): a chat opens with its last 50 messages (Session settings › *When a chat opens*: 25, 50, 100, 250 or the entire conversation), and *Load earlier (N more)* at the top brings the ones before, page by page. A long chat no longer takes minutes over mobile data
 - **Reconnect** after a dropped connection, continuing the session (`session/resume` / `session/load`)
 - **Stays connected in the background** (foreground service), and notifies you when
   the agent finishes or needs permission while you're in another app

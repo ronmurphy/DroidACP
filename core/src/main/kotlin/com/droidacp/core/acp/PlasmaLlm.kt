@@ -42,9 +42,10 @@ object PlasmaLlm {
      * ([BREAK]); 20, more clothes: a person's `bottom` and `bottomcolor` ([PlasmaPerson]) and
      * holiday accessories; 21, PlasmaLLM's own "Always allow … in this chat" option in a
      * permission request (shown like any other) and agents like Antigravity, whose tools are
-     * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]).
+     * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]); 22, a shorter
+     * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]).
      */
-    const val PROTOCOL = 21
+    const val PROTOCOL = 22
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -88,6 +89,19 @@ object PlasmaLlm {
     const val BREAK_METHOD = "_plasmallm/break"
     const val SHOW_TAB = "_plasmallm/show_tab"
     const val CLOSE_TAB = "_plasmallm/close_tab"
+
+    /**
+     * A shorter history (protocol 22): `session/load` with [withHistory] gets the chat's last
+     * messages, whole turns, after the latest state from before them, and its answer says how
+     * many came earlier ([HistoryPage]). [HISTORY_METHOD] `{sessionId, before}` sends the page
+     * before, each update marked `earlier`, then answers the same way. Asking for the entire
+     * conversation gets it as before, with its total up front for "Opening the chat… 340 of 1,200".
+     */
+    const val HISTORY = 22
+    const val HISTORY_METHOD = "_plasmallm/history"
+
+    /** How many messages a chat opens with unless the user chose otherwise. */
+    const val DEFAULT_HISTORY = 50
 
     /** The default agent's id in `_plasmallm/agents`: Claude, which every tab ran before protocol 15. */
     const val CLAUDE = "claude-acp"
@@ -247,6 +261,41 @@ object PlasmaLlm {
     /** The `_meta` of a load retried after [Reason.OPEN_ELSEWHERE]: what to do about the other Claude. */
     fun openElsewhereMeta(choice: String): JsonObject = buildJsonObject {
         putJsonObject("plasmallm") { put("openElsewhere", choice) }
+    }
+
+    /**
+     * [meta] for a `session/load`, asking for the last [limit] messages (protocol 22), or the
+     * entire conversation when [limit] is null. What [meta] already asks stays.
+     */
+    fun withHistory(meta: JsonObject?, limit: Int?): JsonObject {
+        val history = if (limit == null) JsonPrimitive("all") else JsonPrimitive(limit.coerceIn(1, 100_000))
+        val plasmallm = meta?.obj("plasmallm").orEmpty() + ("history" to history)
+        return JsonObject(meta.orEmpty() + ("plasmallm" to JsonObject(plasmallm)))
+    }
+}
+
+/**
+ * Where a shortened history stands (protocol 22): [earlier] messages come before the first one
+ * shown, and [before] is the cursor that asks for them (only echoed back, never read). [total]:
+ * the number of messages, when the entire conversation was asked for.
+ */
+data class HistoryPage(val earlier: Int, val before: String?, val total: Int? = null) {
+    /** There are earlier messages to load. */
+    val more: Boolean get() = earlier > 0 && before != null
+
+    companion object {
+        /** From a `session/load` answer's `_meta.plasmallm.history`; null when PlasmaLLM didn't say. */
+        fun fromLoad(result: JsonObject?): HistoryPage? = result?.obj("_meta")?.obj("plasmallm")?.obj("history")?.let(::parse)
+
+        /** `{earlier, before, total}`, as in a load's answer and [PlasmaLlm.HISTORY_METHOD]'s. */
+        fun parse(o: JsonObject): HistoryPage {
+            val earlier = o.long("earlier")?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt() ?: 0
+            return HistoryPage(
+                earlier = earlier,
+                before = o.str("before")?.takeIf { it.isNotEmpty() && earlier > 0 },
+                total = o.long("total")?.coerceIn(0, Int.MAX_VALUE.toLong())?.toInt(),
+            )
+        }
     }
 }
 

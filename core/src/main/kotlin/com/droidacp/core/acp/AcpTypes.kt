@@ -155,6 +155,8 @@ data class SessionSetup(
     val configOptions: List<ConfigOption>?,
     /** PlasmaLLM's tab the chat is in (`_meta.plasmallm.tabId`, protocol 15); null for other agents. */
     val tabId: String? = null,
+    /** How much of a loaded chat's history came (protocol 22); null when PlasmaLLM didn't say. */
+    val history: HistoryPage? = null,
 ) {
     companion object {
         fun parse(sessionId: String, o: JsonObject?): SessionSetup {
@@ -168,6 +170,7 @@ data class SessionSetup(
                 currentModeId = modes?.str("currentModeId"),
                 configOptions = o?.arr("configOptions")?.let { arr -> ConfigOption.parseList(arr.mapNotNull { it as? JsonObject }) },
                 tabId = o?.obj("_meta")?.obj("plasmallm")?.str("tabId")?.ifEmpty { null },
+                history = HistoryPage.fromLoad(o),
             )
         }
     }

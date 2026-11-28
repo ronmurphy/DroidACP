@@ -4,6 +4,7 @@ import com.droidacp.core.rpc.JsonRpcConnection
 import com.droidacp.core.rpc.RpcErrorCodes
 import com.droidacp.core.rpc.RpcException
 import com.droidacp.core.rpc.arr
+import com.droidacp.core.rpc.bool
 import com.droidacp.core.rpc.long
 import com.droidacp.core.rpc.obj
 import com.droidacp.core.rpc.objects
@@ -29,6 +30,16 @@ interface AcpClientHandler {
      * Called in arrival order, like [onSessionUpdate]. Ignored unless overridden.
      */
     fun onExtNotification(method: String, params: JsonObject) {}
+
+    /**
+     * A `session/update` from an earlier page of a chat's history, which the device asked for
+     * (`_meta.plasmallm.earlier`, protocol 22): older than what's shown, never live. Ignored
+     * unless overridden.
+     */
+    fun onEarlierUpdate(sessionId: String, update: SessionUpdate) {}
+
+    /** The number of messages in the chat whose entire history is coming (protocol 22). Ignored unless overridden. */
+    fun onHistoryTotal(sessionId: String, total: Int) {}
 
     /**
      * PlasmaLLM's `mcp/message`: one MCP message for a server this client declared over ACP
@@ -153,6 +164,21 @@ class AcpClient(
     suspend fun todo(cwd: String?): TodoList {
         val result = rpc.request(PlasmaLlm.TODO_METHOD, buildJsonObject { if (!cwd.isNullOrEmpty()) put("cwd", cwd) })
         return TodoList.parse(result as? JsonObject ?: JsonObject(emptyMap()), cwd)
+    }
+
+    /**
+     * The page of [sessionId]'s history before [before] (protocol 22). Its updates come first,
+     * through [AcpClientHandler.onEarlierUpdate]; then this answers what's left before them.
+     */
+    suspend fun earlierHistory(sessionId: String, before: String): HistoryPage {
+        val result = rpc.request(
+            PlasmaLlm.HISTORY_METHOD,
+            buildJsonObject {
+                put("sessionId", sessionId)
+                put("before", before)
+            },
+        )
+        return HistoryPage.parse(result as? JsonObject ?: JsonObject(emptyMap()))
     }
 
     /** Send PlasmaLLM's tab [tabId]'s person to the break room, or back ([onBreak] false), protocol 19. */
@@ -290,6 +316,12 @@ class AcpClient(
         val p = params as? JsonObject ?: return
         val sessionId = p.str("sessionId") ?: return
         val update = p.obj("update") ?: return
+        val plasma = update.obj("_meta")?.obj("plasmallm")
+        if (plasma?.bool("earlier") == true) {
+            handler.onEarlierUpdate(sessionId, SessionUpdate.parse(update))
+            return
+        }
+        plasma?.obj("history")?.long("total")?.let { handler.onHistoryTotal(sessionId, it.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()) }
         handler.onSessionUpdate(sessionId, SessionUpdate.parse(update))
     }
 

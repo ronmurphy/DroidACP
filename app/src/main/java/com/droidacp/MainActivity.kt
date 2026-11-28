@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
         val localFolderHistory by app.folders.recent(ProfileKind.Local).collectAsStateWithLifecycle()
         val bookmarks by app.bookmarks.all.collectAsStateWithLifecycle()
         val developer by app.view.developer.collectAsStateWithLifecycle()
+        val historyLimit by app.view.historyLimit.collectAsStateWithLifecycle()
 
         val startOnChat = state.status == ConnectionStatus.Connecting || state.status == ConnectionStatus.Connected
         var screen by rememberSaveable { mutableStateOf(if (startOnChat) Screen.Chat else Screen.Profiles) }
@@ -289,6 +290,10 @@ class MainActivity : ComponentActivity() {
 
                 override fun setDeveloperView(on: Boolean) = app.view.setDeveloper(on)
 
+                override fun setHistoryLimit(limit: Int?) = app.view.setHistoryLimit(limit)
+
+                override fun loadEarlier() = controller.loadEarlier()
+
                 override fun checkForUpdates() = app.updater.check()
 
                 override fun draftUsed() {
@@ -393,6 +398,7 @@ class MainActivity : ComponentActivity() {
                         },
                     ),
                     developer = developer,
+                    historyLimit = historyLimit,
                 )
             }
 

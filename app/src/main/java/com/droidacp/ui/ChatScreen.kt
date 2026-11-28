@@ -3,6 +3,7 @@
 package com.droidacp.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
+import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.chat.ChatBookmarks
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
@@ -147,6 +149,12 @@ interface ChatActions {
     /** The developer view or the standard one, for every agent on this device ([ChatView]). */
     fun setDeveloperView(on: Boolean)
 
+    /** How many messages a chat opens with from PlasmaLLM (protocol 22); null: the entire conversation. */
+    fun setHistoryLimit(limit: Int?)
+
+    /** The open chat's earlier messages, above what's shown (protocol 22). */
+    fun loadEarlier()
+
     /** The tablet bar's Stop: the turn, and the agent's use of this tablet until the next message. */
     fun stopTablet()
 
@@ -176,6 +184,8 @@ fun ChatScreen(
     chats: ChatsPanel = ChatsPanel(),
     /** The developer view (tool cards, thinking, plans), or the standard one: [ChatView]. */
     developer: Boolean = true,
+    /** How many messages a chat opens with (null: all), for Session settings. */
+    historyLimit: Int? = PlasmaLlm.DEFAULT_HISTORY,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmRelease by remember { mutableStateOf(false) }
@@ -327,7 +337,7 @@ fun ChatScreen(
                 state.items.isEmpty() && state.startingSession -> CenterMessage(startingText(state), progress = true)
                 state.tabProblem != null && state.sessionId == null -> TabProblemPanel(state.tabProblem!!, actions, onChats = ::openChats)
                 state.items.isEmpty() && state.canChat -> EmptyChat(state)
-                else -> MessageList(state, listState, side, developer)
+                else -> MessageList(state, listState, side, developer, onLoadEarlier = actions::loadEarlier)
             }
 
             Column(Modifier.padding(horizontal = side, vertical = 6.dp)) {
@@ -367,7 +377,7 @@ fun ChatScreen(
         val tool = state.items.lastOrNull { it is ChatItem.Tool && it.call.id == permission.toolCallId } as? ChatItem.Tool
         PermissionDialog(permission, tool?.call, onAnswer = { optionId -> actions.answerPermission(permission.requestId, optionId) })
     }
-    if (settingsOpen) SessionSettingsSheet(state, actions, developer, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
+    if (settingsOpen) SessionSettingsSheet(state, actions, developer, historyLimit, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
     if (state.todo != null) TodoSheet(state, actions, onDismiss = actions::closeTodo)
     if (chatsOpen) ChatsSheet(state, chats, actions, onSwitch = { id, go -> switchChat(id, go) }, onDismiss = { chatsOpen = false })
     // Under the stop question: answering it ("Keep working") brings this one back.
@@ -501,16 +511,35 @@ private fun subtitle(state: ChatState): String {
 }
 
 @Composable
-private fun MessageList(state: ChatState, listState: LazyListState, side: Dp, developer: Boolean) {
+private fun MessageList(state: ChatState, listState: LazyListState, side: Dp, developer: Boolean, onLoadEarlier: () -> Unit) {
     // Leave room at the top for the plan bar, which floats over the list.
     val topPadding = if (developer && state.plans.isNotEmpty()) 64.dp else 8.dp
+    val shown = ChatView.shown(state, developer)
+    val earlierRow = state.history?.more == true
+    // Earlier messages go above (protocol 22): the message that was first stays in view, with
+    // a little of the new ones above it, instead of the list jumping to the oldest.
+    var anchor by remember { mutableStateOf<Long?>(null) }
+    val nudge = with(LocalDensity.current) { 96.dp.toPx() }
+    LaunchedEffect(state.loadingEarlier) { if (state.loadingEarlier) anchor = shown.firstOrNull()?.key }
+    LaunchedEffect(shown.firstOrNull()?.key, state.loadingEarlier) {
+        val key = anchor ?: return@LaunchedEffect
+        if (state.loadingEarlier) return@LaunchedEffect
+        anchor = null
+        val index = shown.indexOfFirst { it.key == key }
+        if (index > 0) {
+            listState.scrollToItem(index + if (earlierRow) 1 else 0)
+            listState.scrollBy(-nudge)
+        }
+    }
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(start = side, end = side, top = topPadding, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
-        val shown = ChatView.shown(state, developer)
+        if (earlierRow) {
+            item(key = "earlier") { EarlierRow(state.history?.earlier ?: 0, loading = state.loadingEarlier, enabled = state.canLoadEarlier, onClick = onLoadEarlier) }
+        }
         items(shown, key = { it.key }) { item ->
             when (item) {
                 is ChatItem.User -> UserBubble(item)
@@ -548,6 +577,24 @@ private fun MessageList(state: ChatState, listState: LazyListState, side: Dp, de
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** "Load earlier (110 more)" at the top of a chat that opened with its last messages (protocol 22). */
+@Composable
+private fun EarlierRow(earlier: Int, loading: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        if (loading) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.size(10.dp))
+                Text("Loading earlier messages…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            OutlinedButton(onClick = onClick, enabled = enabled) {
+                Text("Load earlier (${"%,d".format(earlier)} more)")
             }
         }
     }
