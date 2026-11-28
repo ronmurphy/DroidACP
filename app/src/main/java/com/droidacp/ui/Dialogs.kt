@@ -40,11 +40,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.droidacp.core.acp.ConfigOption
+import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.acp.ToolCall
 import com.droidacp.core.acp.ToolContent
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.PendingPermission
 import com.droidacp.core.chat.ProfileKind
+import com.droidacp.data.ViewSettings
 import kotlinx.coroutines.flow.first
 
 /**
@@ -110,6 +112,8 @@ fun SessionSettingsSheet(
     actions: ChatActions,
     /** The developer view or the standard one ([com.droidacp.core.chat.ChatView]). */
     developer: Boolean,
+    /** How many messages a chat opens with from PlasmaLLM; null: the entire conversation. */
+    historyLimit: Int?,
     /** Opened from the context bar: scrolled to "Context", near the end. */
     atContext: Boolean = false,
     onDismiss: () -> Unit,
@@ -134,6 +138,28 @@ fun SessionSettingsSheet(
             ChoiceRow("Standard", "The conversation and its pictures", selected = !developer) { actions.setDeveloperView(false) }
             ChoiceRow("Developer", "Also the agent's tool calls, thinking and plans", selected = developer) { actions.setDeveloperView(true) }
             Text("For every agent on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            if (state.plasmaLlm != null) {
+                SectionTitle("When a chat opens")
+                for (n in ViewSettings.HISTORY_CHOICES) {
+                    val more = if (n == PlasmaLlm.DEFAULT_HISTORY) "Earlier ones load when you ask. The default." else "Earlier ones load when you ask."
+                    ChoiceRow("The last $n messages", more, selected = historyLimit == n) { actions.setHistoryLimit(n) }
+                }
+                ChoiceRow(
+                    "The entire conversation",
+                    "Long chats can take minutes to open over mobile data, and use a lot of it.",
+                    selected = historyLimit == null,
+                ) { actions.setHistoryLimit(null) }
+                Text(
+                    if (state.offersShorterHistory) {
+                        "For every PlasmaLLM agent on this device, from the next chat you open."
+                    } else {
+                        "This PlasmaLLM always sends the entire conversation. Update it to open chats with their last messages."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             if (state.modes.isNotEmpty() && !state.hasModeConfigOption) {
                 SectionTitle("Mode")

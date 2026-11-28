@@ -1,6 +1,7 @@
 package com.droidacp.core.chat
 
 import com.droidacp.core.acp.ContentBlock
+import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.Plan
 import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.acp.SessionUpdate
@@ -82,6 +83,38 @@ object Transcript {
     }
 
     const val LEGACY_PLAN_ID = ""
+
+    /**
+     * An update from an earlier page of the history (protocol 22) that goes in the
+     * conversation: messages, thoughts, tool calls and notices. The rest (plans, commands,
+     * mode, title, context) is state from before what's shown, older than the state the chat
+     * already has, so it's left out.
+     */
+    fun isConversation(update: SessionUpdate): Boolean = when (update) {
+        is SessionUpdate.UserMessageChunk,
+        is SessionUpdate.AgentMessageChunk,
+        is SessionUpdate.AgentThoughtChunk,
+        is SessionUpdate.ToolCallStarted,
+        is SessionUpdate.ToolCallUpdated,
+        is SessionUpdate.Notice,
+        is SessionUpdate.Compaction,
+        -> true
+        else -> false
+    }
+
+    /** Where an earlier page of [state]'s chat is built: the same chat, nothing in it yet, as history. */
+    fun earlierPage(state: ChatState): ChatState =
+        ChatState(sessionId = state.sessionId, replaying = true, plasmaLlm = state.plasmaLlm)
+
+    /**
+     * [page]'s items go before [state]'s, with keys below all of theirs, so every key stays
+     * unique and the list keeps its place. [history] says what's left before them.
+     */
+    fun prependEarlier(state: ChatState, page: ChatState, history: HistoryPage): ChatState {
+        val first = state.items.minOfOrNull { it.key } ?: state.nextKey
+        val added = page.items.mapIndexed { i, item -> item.withKey(first - page.items.size + i) }
+        return state.copy(items = added + state.items, history = history, loadingEarlier = false)
+    }
 
     // --- helpers ---
 

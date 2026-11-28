@@ -1,6 +1,7 @@
 package com.droidacp.core
 
 import com.droidacp.core.acp.ContentBlock
+import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.ToolCall
 import com.droidacp.core.acp.ToolContent
 import com.droidacp.core.chat.ChatItem
@@ -44,5 +45,14 @@ class ChatViewTest {
         // Standard counts only messages: the user's (not the note from another agent) and the agent's.
         assertEquals("Opening the chat… 2 messages so far", ChatView.openingText(state, developer = false))
         assertEquals("Opening the chat… 1 message so far", ChatView.openingText(ChatState(items = items.take(1)), developer = false))
+    }
+
+    @Test
+    fun theEntireConversationSaysHowManyOfItsMessagesHaveCome() {
+        // PlasmaLLM 22 says the total up front; it counts every message, a note between agents too.
+        val all = state.copy(history = HistoryPage(earlier = 0, before = null, total = 1200))
+        assertEquals("Opening the chat… 3 of 1,200 messages", ChatView.openingText(all, developer = true))
+        assertEquals("Opening the chat… 3 of 1,200 messages", ChatView.openingText(all, developer = false))
+        assertEquals("Opening the chat… 0 of 1,200 messages", ChatView.openingText(ChatState(history = all.history), developer = false))
     }
 }

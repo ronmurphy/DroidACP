@@ -5,6 +5,7 @@ import com.droidacp.core.acp.AcpClientHandler
 import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.ConnectionRefusedException
 import com.droidacp.core.acp.ContentBlock
+import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PermissionOutcome
@@ -330,6 +331,51 @@ class AgentController(
                 _state.update {
                     if (it.pastSessionsCwd != folder) it else it.copy(loadingPastSessions = false, pastSessionsError = "Couldn't list the chats: ${e.message}")
                 }
+            }
+        }
+    }
+
+    /**
+     * How many messages a chat opens with from PlasmaLLM (protocol 22): its last [historyLimit],
+     * with earlier ones on "Load earlier", or the entire conversation when null. The user's
+     * setting, for every agent on this device; older PlasmaLLMs always send it all.
+     */
+    @Volatile
+    var historyLimit: Int? = PlasmaLlm.DEFAULT_HISTORY
+
+    /**
+     * The page of the open chat's history before what's shown (protocol 22), put above it.
+     * If PlasmaLLM no longer knows where that is (the computer opened another chat in between,
+     * or the chat is still loading there), the chat opens again, with its last messages.
+     */
+    fun loadEarlier() {
+        val l = link?.takeIf { it.plasma } ?: return
+        val s = _state.value
+        val sessionId = s.sessionId ?: return
+        val before = s.history?.before
+        if (before == null || !s.canLoadEarlier || s.loadingEarlier) return
+        _state.update { it.copy(loadingEarlier = true) }
+        l.earlier = Transcript.earlierPage(s)
+        l.scope.launch {
+            try {
+                val history = l.client.earlierHistory(sessionId, before)
+                val page = l.earlier
+                l.earlier = null
+                _state.update { if (it.sessionId != sessionId || page == null) it.copy(loadingEarlier = false) else Transcript.prependEarlier(it, page, history) }
+            } catch (e: RpcException) {
+                l.earlier = null
+                if (e.plasmaReason == PlasmaLlm.Reason.NOT_FOUND && _state.value.sessionId == sessionId) {
+                    val folder = _state.value.sessionCwd?.ifEmpty { null } ?: l.host?.cwd ?: ""
+                    _state.update { resetSession(it, clearTranscript = true) }
+                    l.startSession(target = sessionId, preferLoad = true, cwd = folder)
+                    _state.update { Transcript.addNote(it, "The chat changed on the computer, so it opened again from its last messages.") }
+                } else {
+                    _state.update { Transcript.addNote(it.copy(loadingEarlier = false), "Couldn't load earlier messages: ${e.message}", ChatItem.Severity.Warning) }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                l.earlier = null
+                _state.update { it.copy(loadingEarlier = false) }
             }
         }
     }
@@ -907,6 +953,8 @@ class AgentController(
         approvalElsewhere = emptySet(),
         toolProgress = emptyMap(),
         tabletProgress = null,
+        history = null,
+        loadingEarlier = false,
     )
 
     private fun cancelAllPermissions() {
@@ -1185,8 +1233,13 @@ class AgentController(
                             host?.takeIf { it.sessionId == target }?.title
                                 ?: _state.value.plasmaLlm?.tabs?.firstOrNull { it.sessionId == target }?.title
                         }
-                        _state.update { it.copy(sessionId = target, sessionTitle = title ?: it.sessionTitle, replaying = true, items = emptyList()) }
-                        client.loadSession(target, cwd, meta, servers)
+                        _state.update {
+                            it.copy(sessionId = target, sessionTitle = title ?: it.sessionTitle, replaying = true, items = emptyList(), history = null, loadingEarlier = false)
+                        }
+                        earlier = null
+                        // PlasmaLLM 22 sends the last messages only, as the user chose, or else all with its total.
+                        val asked = if (plasma && (_state.value.plasmaLlm?.protocol ?: 0) >= PlasmaLlm.HISTORY) PlasmaLlm.withHistory(meta, historyLimit) else meta
+                        client.loadSession(target, cwd, asked, servers)
                     }
                     caps.resumeSession -> {
                         _state.update { it.copy(sessionId = target) }
@@ -1216,6 +1269,9 @@ class AgentController(
                         authRequired = false,
                         // A chat is open: whatever tab had no chat isn't the one shown any more.
                         tabProblem = null,
+                        // Earlier messages wait on the computer (protocol 22); none for a new chat.
+                        history = setup.history?.takeIf { h -> h.more },
+                        loadingEarlier = false,
                     )
                 }
             } catch (e: RpcException) {
@@ -1533,6 +1589,24 @@ class AgentController(
             _state.update { s ->
                 // Accept updates for our session, or before we know our session id (they can race the response).
                 if (s.sessionId == null || s.sessionId == sessionId) Transcript.apply(s, update) else s
+            }
+        }
+
+        /** An earlier page of the history being built (protocol 22), while [loadEarlier] waits for its answer. */
+        @Volatile
+        var earlier: ChatState? = null
+
+        override fun onEarlierUpdate(sessionId: String, update: SessionUpdate) {
+            // Older than what's shown, never live: no 🛑 from it, and only its conversation counts.
+            val page = earlier ?: return
+            if (!isCurrent || page.sessionId != sessionId || !Transcript.isConversation(update)) return
+            earlier = Transcript.apply(page, update)
+        }
+
+        override fun onHistoryTotal(sessionId: String, total: Int) {
+            if (!isCurrent) return
+            _state.update { s ->
+                if (s.replaying && (s.sessionId == null || s.sessionId == sessionId)) s.copy(history = HistoryPage(0, null, total)) else s
             }
         }
 

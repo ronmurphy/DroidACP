@@ -32,6 +32,12 @@ object ChatView {
      * shown once, at its end): how much has arrived, in the view's own words.
      */
     fun openingText(state: ChatState, developer: Boolean): String {
+        // The entire conversation, whose size PlasmaLLM said up front (protocol 22): its messages.
+        val total = state.history?.total?.takeIf { it > 0 }
+        if (total != null) {
+            val n = state.items.count { it is ChatItem.Agent || it is ChatItem.User }.coerceAtMost(total)
+            return "Opening the chat… ${"%,d".format(n)} of ${"%,d".format(total)} messages"
+        }
         val n = if (developer) {
             shown(state, developer = true).size
         } else {

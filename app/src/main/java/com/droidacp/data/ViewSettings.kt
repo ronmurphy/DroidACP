@@ -1,6 +1,7 @@
 package com.droidacp.data
 
 import android.content.Context
+import com.droidacp.core.acp.PlasmaLlm
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * A device that had agents before the choice existed keeps the developer view it always
  * had; a new one starts with the standard view. [hadAgents] is asked only that first time.
+ * And how much of a chat's history opens with it ([historyLimit]).
  */
 class ViewSettings(context: Context, hadAgents: () -> Boolean) {
     private val prefs = context.getSharedPreferences("view", Context.MODE_PRIVATE)
@@ -30,7 +32,25 @@ class ViewSettings(context: Context, hadAgents: () -> Boolean) {
         prefs.edit().putBoolean(KEY_DEVELOPER, on).apply()
     }
 
-    private companion object {
-        const val KEY_DEVELOPER = "developer"
+    private val _historyLimit = MutableStateFlow(prefs.getInt(KEY_HISTORY, PlasmaLlm.DEFAULT_HISTORY).takeIf { it > 0 })
+
+    /**
+     * How many messages a chat opens with from PlasmaLLM (protocol 22): its last ones, with
+     * earlier ones on "Load earlier", or null for the entire conversation.
+     */
+    val historyLimit: StateFlow<Int?> = _historyLimit.asStateFlow()
+
+    fun setHistoryLimit(limit: Int?) {
+        _historyLimit.value = limit
+        prefs.edit().putInt(KEY_HISTORY, limit ?: ENTIRE).apply()
+    }
+
+    companion object {
+        private const val KEY_DEVELOPER = "developer"
+        private const val KEY_HISTORY = "history"
+        private const val ENTIRE = 0
+
+        /** The choices in Session settings, the default among them. */
+        val HISTORY_CHOICES = listOf(25, PlasmaLlm.DEFAULT_HISTORY, 100, 250)
     }
 }

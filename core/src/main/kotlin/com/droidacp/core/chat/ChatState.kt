@@ -5,6 +5,7 @@ import com.droidacp.core.acp.AuthMethod
 import com.droidacp.core.acp.AvailableCommand
 import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.ContentBlock
+import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.Implementation
 import com.droidacp.core.acp.PermissionOption
 import com.droidacp.core.acp.OpenElsewhere
@@ -66,6 +67,15 @@ sealed interface ChatItem {
     ) : ChatItem
 
     enum class Severity { Info, Warning, Error }
+}
+
+/** The same item with another [ChatItem.key] (an earlier page's, put before the chat's). */
+fun ChatItem.withKey(key: Long): ChatItem = when (this) {
+    is ChatItem.User -> copy(key = key)
+    is ChatItem.Agent -> copy(key = key)
+    is ChatItem.Thought -> copy(key = key)
+    is ChatItem.Tool -> copy(key = key)
+    is ChatItem.Note -> copy(key = key)
 }
 
 /** A permission question waiting for the user. The answer goes to [AgentController.answerPermission]. */
@@ -216,9 +226,22 @@ data class ChatState(
     val tabProblem: TabProblem? = null,
     /** A folder's to-do list, open on the phone (protocol 17); null when it isn't. */
     val todo: TodoView? = null,
+    /**
+     * How much of the open chat's history is here (protocol 22): with [HistoryPage.more],
+     * earlier messages wait on the computer for "Load earlier". Null when it all came.
+     */
+    val history: HistoryPage? = null,
+    /** An earlier page of the history is coming. */
+    val loadingEarlier: Boolean = false,
     val nextKey: Long = 1,
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.Connected
+
+    /** PlasmaLLM sends a chat's last messages and earlier ones when asked (protocol 22). */
+    val offersShorterHistory: Boolean get() = (plasmaLlm?.protocol ?: 0) >= PlasmaLlm.HISTORY
+
+    /** "Load earlier" shows: earlier messages are on the computer, and none are being opened now. */
+    val canLoadEarlier: Boolean get() = history?.more == true && canChat && !replaying
 
     /** PlasmaLLM shows a project's to-do list (protocol 17). */
     val offersTodo: Boolean get() = isConnected && (plasmaLlm?.protocol ?: 0) >= PlasmaLlm.TODO

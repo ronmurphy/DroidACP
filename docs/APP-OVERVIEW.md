@@ -437,7 +437,7 @@ PlasmaLLM went the shared-session way: see [PlasmaLLM companion](#plasmallm-comp
 PlasmaLLM (a Qt desktop ACP client, a separate repository) hosts DroidACP on port
 8766, over Tailscale only, letting in devices of the computer's own Tailscale
 account (no token). The link between the two apps is a written spec in
-PlasmaLLM's repository, `docs/companion-protocol.md` (DroidACP speaks version 7);
+PlasmaLLM's repository, `docs/companion-protocol.md` (DroidACP speaks version 22);
 changes go through it, with a version bump. DroidACP's side:
 
 - `ProfileKind.PlasmaLlm`: the user types the computer's Tailscale name;
@@ -450,6 +450,20 @@ changes go through it, with a version bump. DroidACP's side:
   open, with that chat's `cwd` (never the phone's saved last session: loading
   another chat would switch the computer's window to it). Loading the open chat
   costs no agent call.
+- **A shorter history** (protocol 22, PlasmaLLM's item 34): a long chat used to come
+  whole, tens of MB over mobile data. Now `session/load` asks for its last N messages
+  (`_meta.plasmallm.history`, Session settings › "When a chat opens": 25, 50 by
+  default, 100, 250, or the entire conversation, with a warning). PlasmaLLM sends the
+  latest state from before the cut, then whole turns, and the answer says how many
+  messages came earlier (`ChatState.history`). The "Load earlier (N more)" row at the
+  top asks `_plasmallm/history {sessionId, before}`: that page's updates, marked
+  `earlier`, are built apart (`Link.earlier`, never live, so no 🛑 is taken from
+  them, and their old state isn't applied), then put above the chat with keys below
+  its own (`Transcript.prependEarlier`), and the list keeps the message that was
+  first in view. A cursor PlasmaLLM no longer knows (`not_found`) opens the chat
+  again. The entire conversation comes as before, with its total for "Opening the
+  chat… 340 of 1,200 messages". An older PlasmaLLM is never asked. Tests:
+  `ShorterHistoryTest` (a fake PlasmaLLM 22).
 - `_plasmallm/state` naming another chat → load it (states with an empty
   `sessionId` are ignored). `_plasmallm/turn` started/ended → `ChatState.remoteTurn`
   and `busy` for turns sent elsewhere, plus the background notification.

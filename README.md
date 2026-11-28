@@ -257,7 +257,7 @@ TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
 
 ## What it does
 
-- Streams the agent's replies, rendered as Markdown (code blocks with Copy, tables, lists)
+- Streams the agent's replies, rendered as Markdown (code blocks with Copy, tables, lists). Web and email links open in their apps; a link to a file on the computer (a path or `file://`) says so instead, since the phone can't open it
 - Shows **tool calls** (reads, searches, commands) with their status, input and output
 - Shows **file edits as diffs**
 - **Long tool cards start closed** (over about 20 lines): the header says how long ("120 lines", or
@@ -307,6 +307,7 @@ TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
   - don't open a chat that's still running in a terminal on the computer: two Claude processes would then work on it. PlasmaLLM (protocol 3) catches this: it says where the chat is open, and offers to close that Claude first, while it's idle;
   - nothing of the chat you leave carries over: its permission questions are cancelled, anything it still sends is ignored, and the agent is told to close it (`session/close`, when it supports that) so it frees what it held. Each chat has its own context on the agent, and a chat you've left costs no tokens.
 - **A project's to-do list** (PlasmaLLM, protocol 17): ⋮ → *To do list* shows the chat's folder's TASKLIST.md, the list PlasmaLLM's To do tab and its agents keep. Open items first (tap one for its notes), *Done* for the rest, *The file* for the Markdown as it is. It's read again by itself when it changes on the computer. Read only for now
+- **A shorter history** (PlasmaLLM, protocol 22): a chat opens with its last 50 messages (Session settings › *When a chat opens*: 25, 50, 100, 250 or the entire conversation), and *Load earlier (N more)* at the top brings the ones before, page by page. A long chat no longer takes minutes over mobile data
 - **Reconnect** after a dropped connection, continuing the session (`session/resume` / `session/load`)
 - **Stays connected in the background** (foreground service), and notifies you when
   the agent finishes or needs permission while you're in another app
@@ -338,7 +339,7 @@ without anything Android-specific:
 | `chat/Transcript.kt` | Pure functions that fold `session/update`s into the chat state (easy to unit test) |
 | `chat/AgentController.kt` | Owns a connection, exposes `StateFlow<ChatState>` to the UI; follows PlasmaLLM's open chat |
 | `acp/PlasmaLlm.kt` | PlasmaLLM's companion protocol: addresses, the `initialize` declaration, `_plasmallm/...` notifications and error reasons |
-| `markdown/Markdown.kt`, `diff/LineDiff.kt` | Small Markdown parser, line-diff (longest common subsequence) |
+| `markdown/Markdown.kt`, `markdown/Links.kt`, `diff/LineDiff.kt` | Small Markdown parser, what a tapped link is (web, a file on the computer…), line-diff (longest common subsequence) |
 | `people/PixelPeople.kt`, `people/Activity.kt`, `people/Strip.kt` | The Pixel People: reading and drawing `resources/.../people/sprites.txt`, what an agent is doing and its pose, the strip's people |
 
 **`core/.../agent/`: the built-in agent (also plain Kotlin)**
