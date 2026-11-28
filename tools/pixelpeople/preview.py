@@ -2,6 +2,12 @@
 """Draws every pose of sprites.txt as a PNG sheet, to look at while drawing them.
 
     python3 -I tools/pixelpeople/preview.py out.png [look...]
+    python3 -I tools/pixelpeople/preview.py out.gif [look...] [ms=4000]
+
+A .png is still (every drawing's frame 0, as the apps draw a still person); now=<ms> draws
+the moment at that wall-clock time instead, for the person of tab=<id> (default "a"). A
+.gif animates ms= milliseconds of it from now= (default 0). It stops on a frame of the
+wrong size, or a bad fps or blink line.
 
 A look is key=value pairs: skin= hair= haircolor= acc=a,b letter= shirt= agent= bottom=
 bottomcolor= (the option and agent ids in sprites.txt; no shirt= means the agent's
@@ -29,7 +35,7 @@ def parse(path):
             continue
         w = s.split()
         if w[0] in ("palette", "option", "agent", "face", "hair", "accessory", "bottom", "part", "pose", "sign", "glyph"):
-            cur = {"kind": w[0], "name": w[1] if len(w) > 1 else "", "args": w[2:], "lines": [], "grids": []}
+            cur = {"kind": w[0], "name": w[1] if len(w) > 1 else "", "args": w[2:], "lines": [], "grids": [], "frames": []}
             secs.append(cur)
             if w[0] == "glyph":
                 grid = {"label": "glyph", "x": 0, "y": 0, "rows": []}
@@ -38,6 +44,10 @@ def parse(path):
             grid = {"label": w[1], "x": int(w[2]), "y": int(w[3]), "rows": []}
             cur["grids"].append(grid)
             cur["lines"].append(("grid", grid))
+        elif w[0] == "frame":
+            # Kept apart from the grids, so a part or sign still has one grid.
+            grid = {"label": "frame", "x": 0, "y": 0, "rows": []}
+            cur["frames"].append(grid)
         else:
             cur["lines"].append(tuple(w))
     return secs
@@ -51,10 +61,48 @@ def shade(c, f):
 def mix(a, b, t):
     return tuple(int(a[i] * (1 - t) + b[i] * t) for i in range(3)) + (255,)
 
+DEFAULT_FPS, MAX_FPS = 4, 30
+
+def frames_of(s):
+    """A part's or sign's frames built whole: frame n is frame n-1 with its block's changes."""
+    base = s["grids"][0]["rows"]
+    w = max(len(r) for r in base)
+    prev = [r.ljust(w, ".") for r in base]
+    frames = [list(base)]
+    for i, f in enumerate(s["frames"]):
+        if len(f["rows"]) != len(base) or any(len(r) != w for r in f["rows"]):
+            raise SystemExit(f"{s['kind']} {s['name']}: frame {i + 1} isn't {w} x {len(base)}")
+        prev = ["".join(was[k] if row[k] == "_" else row[k] for k in range(w)) for was, row in zip(prev, f["rows"])]
+        frames.append(prev)
+    fps = next((l[1] for l in s["lines"] if l[0] == "fps"), None)
+    if fps is not None and not (fps.isdigit() and 1 <= int(fps) <= MAX_FPS):
+        raise SystemExit(f"{s['kind']} {s['name']}: fps {fps} isn't 1 to {MAX_FPS}")
+    return {"all": frames, "fps": int(fps) if fps else DEFAULT_FPS}
+
+def blink_of(face):
+    l = next((l for l in face["lines"] if l[0] == "blink"), None)
+    if l is None:
+        return None
+    ok = len(l) >= 4 and l[1].isdigit() and l[2].isdigit() and 0 < int(l[1]) < int(l[2])
+    if not ok or not any(e[0] == "eyes" and e[1] == "closed" for e in face["lines"] if e[0] != "grid"):
+        raise SystemExit(f"face: {' '.join(l)!r} isn't blink <closed ms> <every ms> <eyes...> with eyes closed")
+    return {"closed": int(l[1]), "every": int(l[2]), "eyes": set(l[3:])}
+
+def phase_of(tab):
+    """fnv1a32 of the tab id's UTF-8, unsigned: the person's clock offset, as in every app."""
+    h = 0x811c9dc5
+    for b in tab.encode("utf-8"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
 def build(secs):
-    d = {"palette": {}, "options": {}, "agents": {}, "hair": {}, "acc": {}, "bottom": {}, "part": {}, "pose": {}, "effect": {}, "glyph": {}, "head": None}
+    d = {"palette": {}, "options": {}, "agents": {}, "hair": {}, "acc": {}, "bottom": {}, "part": {}, "pose": {}, "effect": {}, "glyph": {}, "head": None, "anim": {}, "blink": None}
     for s in secs:
         k = s["kind"]
+        if s["frames"]:
+            if k not in ("part", "sign"):
+                raise SystemExit(f"{k} {s['name']}: only a part or a sign has frames")
+            d["anim"][f"{k} {s['name']}"] = frames_of(s)
         if k == "palette":
             for l in s["lines"]:
                 d["palette"][l[0]] = hexc(l[1])
@@ -80,12 +128,39 @@ def build(secs):
             d["effect"][s["name"]] = s["grids"][0]
         elif k == "glyph":
             d["glyph"][s["name"]] = s["grids"][0]["rows"]
+    d["blink"] = blink_of(d["head"])
     return d
+
+def pose_eyes(p):
+    head = next((l for l in p["lines"] if l[0] == "head"), None)
+    if head is None or head[1] == "none":
+        return None
+    return next((l[1] for l in p["lines"] if l[0] == "eyes"), "open")
+
+def moment(d, pose, now, phase):
+    """What `pose` shows at wall-clock `now` for a person at `phase`: frames by key, and blinking."""
+    p = d["pose"][pose]
+    t = now + phase
+    frames = {}
+    for l in p["lines"]:
+        key = {"use": "part", "effect": "sign"}.get(l[0])
+        key = key and f"{key} {l[1]}"
+        if key in d["anim"]:
+            a = d["anim"][key]
+            frames[key] = (t * a["fps"] // 1000) % len(a["all"])
+    b = d["blink"]
+    blinking = bool(b) and pose_eyes(p) in b["eyes"] and t % b["every"] < b["closed"]
+    return {"frames": frames, "blinking": blinking}
+
+STILL = {"frames": {}, "blinking": False}
 
 W = H = 32
 
-def render(d, pose, look):
+def render(d, pose, look, at=STILL):
     px = [[None] * W for _ in range(H)]
+    def frame(key, rows):
+        i = at["frames"].get(key)
+        return rows if i is None else d["anim"][key]["all"][i]
     skin = hexc(d["options"]["skin"][look["skin"]][0])
     hairc = hexc(d["options"]["haircolor"][look["haircolor"]][0])
     chosen = d["options"].get("shirt", {}).get(look.get("shirt") or "")
@@ -134,6 +209,8 @@ def render(d, pose, look):
             hx, hy = (None, None) if l[1] == "none" else (int(l[1]), int(l[2]))
         elif l[0] == "eyes":
             eyes = l[1]
+    if at["blinking"] and hx is not None and eyes in (d["blink"] or {}).get("eyes", ()):
+        eyes = "closed"
     def draw_head():
         if hx is None:
             return
@@ -160,9 +237,11 @@ def render(d, pose, look):
                 stamp(g["rows"], hx + g["x"], hy + g["y"])
     for l in p["lines"]:
         if l[0] == "use":
+            # A bottom's grid stands in for a part of its name, and doesn't move.
             g = next((g for g in bottom["grids"] if g["label"] == l[1]), None) if bottom else None
+            rows = g["rows"] if g else frame(f"part {l[1]}", d["part"][l[1]]["rows"])
             g = g or d["part"][l[1]]
-            stamp(g["rows"], int(l[2]) + g["x"], int(l[3]) + g["y"])
+            stamp(rows, int(l[2]) + g["x"], int(l[3]) + g["y"])
         elif l[0] == "grid":
             stamp(l[1]["rows"], l[1]["x"], l[1]["y"])
         elif l[0] == "@head":
@@ -172,7 +251,7 @@ def render(d, pose, look):
             if g:
                 stamp([r.replace("#", "L") for r in g], int(l[1]), int(l[2]))
         elif l[0] == "effect":
-            stamp(d["effect"][l[1]]["rows"], int(l[2]), int(l[3]))
+            stamp(frame(f"sign {l[1]}", d["effect"][l[1]]["rows"]), int(l[2]), int(l[3]))
     return px
 
 BAR_W, BAR_H = 22, 4
@@ -228,17 +307,33 @@ def main():
     scale, cols = int(look.get("scale", 5)), int(look.get("cols", 8))
     rows = (len(poses) + cols - 1) // cols
     ch = H + BAR_H + 2  # a cell: the person, its bar, and a pixel's gap below
-    img = Image.new("RGBA", (cols * W * scale, rows * ch * scale), (14, 17, 22, 255))
-    def put(pixels, ox, oy):
-        for y, row in enumerate(pixels):
-            for x, c in enumerate(row):
-                if c:
-                    img.paste(c, (ox + x * scale, oy + y * scale, ox + (x + 1) * scale, oy + (y + 1) * scale))
-    for n, name in enumerate(poses):
-        ox, oy = (n % cols) * W * scale, (n // cols) * ch * scale
-        put(render(d, name, looks[n]), ox, oy)
-        put(bar(d, looks[n]["agent"]), ox + (W - BAR_W) // 2 * scale, oy + H * scale)
-    img.save(out)
+    phase = phase_of(look.get("tab", "a"))
+    def sheet(now):
+        img = Image.new("RGBA", (cols * W * scale, rows * ch * scale), (14, 17, 22, 255))
+        def put(pixels, ox, oy):
+            for y, row in enumerate(pixels):
+                for x, c in enumerate(row):
+                    if c:
+                        img.paste(c, (ox + x * scale, oy + y * scale, ox + (x + 1) * scale, oy + (y + 1) * scale))
+        for n, name in enumerate(poses):
+            ox, oy = (n % cols) * W * scale, (n // cols) * ch * scale
+            put(render(d, name, looks[n], STILL if now is None else moment(d, name, now, phase)), ox, oy)
+            put(bar(d, looks[n]["agent"]), ox + (W - BAR_W) // 2 * scale, oy + H * scale)
+        return img
+    now = int(look["now"]) if "now" in look else None
+    if out.lower().endswith(".gif"):
+        # 50 ms steps; a step that looks like the one before only lengthens it.
+        start, step, frames, times = now or 0, 50, [], []
+        for t in range(start, start + int(look.get("ms", 4000)), step):
+            img = sheet(t).convert("RGB")
+            if frames and img.tobytes() == frames[-1].tobytes():
+                times[-1] += step
+            else:
+                frames.append(img)
+                times.append(step)
+        frames[0].save(out, save_all=True, append_images=frames[1:], duration=times, loop=0)
+    else:
+        sheet(now).save(out)
     print(" ".join(poses))
 
 main()

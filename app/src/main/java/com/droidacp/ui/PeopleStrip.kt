@@ -1,5 +1,6 @@
 package com.droidacp.ui
 
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -50,8 +51,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.droidacp.core.people.Activity
 import com.droidacp.core.people.Look
+import com.droidacp.core.people.Moment
 import com.droidacp.core.people.PixelPeople
 import com.droidacp.core.people.Sprite
 import com.droidacp.core.people.StripPerson
@@ -71,6 +76,9 @@ private const val ROOM_POSE = "room"
  * break", and those on a break sit in the room at the strip's end instead: tapping the room
  * lists them, and picking one brings it back. A break only moves the person; its agent goes on
  * working. [onBreak] asks PlasmaLLM, and the strip changes when PlasmaLLM's new state comes.
+ *
+ * The people on the strip move a little (thinking dots, a Zzz, a blink: [rememberMoment]); those
+ * on a break, and the room, stay still.
  */
 @Composable
 fun PeopleStrip(
@@ -108,7 +116,11 @@ fun PeopleStrip(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> Unit, onTakeBreak: (() -> Unit)?) {
-    val bitmap = remember(person.pose, person.look) { spriteBitmap(person.pose, person.look) }
+    val phase = remember(person.tabId, person.sessionId) { PixelPeople.phaseOf(person.tabId ?: person.sessionId) }
+    val moment = rememberMoment(person.pose, phase)
+    // A picture per moment seen (a few for a pose), kept while the pose and look stay.
+    val frames = remember(person.pose, person.look) { HashMap<Moment, ImageBitmap>() }
+    val bitmap = frames.getOrPut(moment) { spriteBitmap(person.pose, person.look, moment) }
     val bar = remember(person.look.agent) { PixelPeople.default.bar(person.look.agent).toImageBitmap() }
     val pixel = size / PixelPeople.SIZE
     var showName by remember { mutableStateOf(false) }
@@ -297,6 +309,38 @@ private fun NameLabel(person: StripPerson) {
 private fun doing(person: StripPerson): String =
     Activity.describe(person.activity).replaceFirstChar { it.uppercase() } + (person.detail?.let { ": $it" } ?: "")
 
+/**
+ * What moves in [pose] now, for a person whose clock is [phase] ms ahead: a new moment at each
+ * frame's edge ([PixelPeople.nextChange]), worked out again from the wall clock on every wake
+ * (so a clock that jumps settles at once), with no sleep longer than a second. Only while
+ * DroidACP is in front with the strip on screen, and not with Android's "Remove animations";
+ * otherwise, or for a pose where nothing moves, it's [Moment.STILL] and no clock runs.
+ */
+@Composable
+private fun rememberMoment(pose: String, phase: Long): Moment {
+    var moment by remember(pose, phase) { mutableStateOf(Moment.STILL) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(pose, phase, lifecycle) {
+        val people = PixelPeople.default
+        if (people.nextChange(pose, System.currentTimeMillis(), phase) == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Asked again each time DroidACP comes to the front, so a change in Settings counts.
+            if (!ValueAnimator.areAnimatorsEnabled()) return@repeatOnLifecycle
+            try {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    moment = people.moment(pose, now, phase)
+                    val next = people.nextChange(pose, now, phase) ?: break
+                    delay((next - now).coerceIn(1L, 1000L))
+                }
+            } finally {
+                moment = Moment.STILL
+            }
+        }
+    }
+    return moment
+}
+
 /** About [target], rounded so each sprite pixel is a whole number of screen pixels (crisp edges). */
 @Composable
 private fun pixelPerfect(target: Dp): Dp {
@@ -305,8 +349,8 @@ private fun pixelPerfect(target: Dp): Dp {
     return with(density) { (perPixel * PixelPeople.SIZE).toDp() }
 }
 
-private fun spriteBitmap(pose: String, look: Look): ImageBitmap =
-    PixelPeople.default.render(pose, look).toImageBitmap()
+private fun spriteBitmap(pose: String, look: Look, moment: Moment = Moment.STILL): ImageBitmap =
+    PixelPeople.default.render(pose, look, moment).toImageBitmap()
 
 private fun Sprite.toImageBitmap(): ImageBitmap =
     Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()

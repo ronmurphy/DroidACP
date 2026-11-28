@@ -285,7 +285,9 @@ TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
   a hand up when it needs your OK, a tablet for the tablet tools, and more. Each agent chooses
   its own look, shirt included, and can wear pants, shorts, a skirt or a dress, and a Santa
   hat or antlers in December; the bar under its feet is its agent's colours (Claude's
-  orange, Gemini's four colours, ...). **Tap** a person to open its
+  orange, Gemini's four colours, ...). They move a little: a thinking person's dots count
+  up, a sleeper's Zzz rise, and people blink now and then, each in its own time and the same
+  on every device. Android's *Remove animations* keeps them still. **Tap** a person to open its
   chat (that never stops anyone's work), **long press** for its name and what it's doing. The
   chat you're in is highlighted, and the strip hides while you type. With PlasmaLLM's
   **break room** (protocol 19), the long press also offers *Take a break*: the person moves to
@@ -340,7 +342,7 @@ without anything Android-specific:
 | `chat/AgentController.kt` | Owns a connection, exposes `StateFlow<ChatState>` to the UI; follows PlasmaLLM's open chat |
 | `acp/PlasmaLlm.kt` | PlasmaLLM's companion protocol: addresses, the `initialize` declaration, `_plasmallm/...` notifications and error reasons |
 | `markdown/Markdown.kt`, `markdown/Links.kt`, `diff/LineDiff.kt` | Small Markdown parser, what a tapped link is (web, a file on the computer…), line-diff (longest common subsequence) |
-| `people/PixelPeople.kt`, `people/Activity.kt`, `people/Strip.kt` | The Pixel People: reading and drawing `resources/.../people/sprites.txt`, what an agent is doing and its pose, the strip's people |
+| `people/PixelPeople.kt`, `people/Activity.kt`, `people/Strip.kt` | The Pixel People: reading, drawing and animating `resources/.../people/sprites.txt`, what an agent is doing and its pose, the strip's people |
 
 **`core/.../agent/`: the built-in agent (also plain Kotlin)**
 
