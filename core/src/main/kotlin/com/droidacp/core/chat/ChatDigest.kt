@@ -6,14 +6,29 @@ import com.droidacp.core.tablet.TabletActions
 
 /** Readable tool names: `mcp__plasmallm__read_log` becomes "read log · plasmallm", as PlasmaLLM shows it. */
 object ToolNames {
-    // mcp__<server>__<tool>; the server is everything up to the first "__".
-    private val mcp = Regex("mcp__(.+?)__(\\S+)")
+    // How agents title an MCP server's tool. Claude: mcp__<server>__<tool>, the server being
+    // everything up to the first "__". Antigravity: "Run mcp_<server>_<tool>", the server
+    // being one word (PlasmaLLM's own, tablet and plasmallm, are).
+    private val claude = Regex("(?:run\\s+)?mcp__(.+?)__(\\S+)", RegexOption.IGNORE_CASE)
+    private val single = Regex("(?:run\\s+)?mcp_([A-Za-z0-9-]+)_([\\w-]+)", RegexOption.IGNORE_CASE)
+
+    /** The MCP server and tool a call's [title] names, e.g. `tablet` and `tap`; null if it names none. */
+    fun parse(title: String): Pair<String, String>? {
+        val t = title.trim()
+        val match = claude.matchEntire(t) ?: single.matchEntire(t) ?: return null
+        val (server, tool) = match.destructured
+        return server to tool
+    }
+
+    /** Whether [title] is one of the tablet's tools, as PlasmaLLM names its server. */
+    fun isTablet(title: String): Boolean = parse(title)?.first.equals(TABLET_SERVER, ignoreCase = true)
 
     fun display(title: String): String {
-        val match = mcp.matchEntire(title.trim()) ?: return title
-        val (server, tool) = match.destructured
+        val (server, tool) = parse(title) ?: return title
         return "${tool.replace('_', ' ').trim()} · $server"
     }
+
+    const val TABLET_SERVER = "tablet"
 }
 
 /** The card's title: a tablet action in words (`Tap “Send”`, plan D12), else the tool's readable name. */

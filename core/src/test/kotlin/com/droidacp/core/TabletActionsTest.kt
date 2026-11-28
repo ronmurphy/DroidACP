@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The tablet's actions in words (plan D12), from TabDesk's tool list 2 arguments. */
 class TabletActionsTest {
@@ -75,6 +76,20 @@ class TabletActionsTest {
         assertEquals("tap · tablet", ToolCall("t1", "mcp__tablet__tap").displayTitle)
         assertEquals("Press Back", ToolCall("t1", "mcp__tablet__key", rawInput = """{"key": "back"}""").displayTitle)
         assertEquals("screen · tablet", ToolCall("t1", "mcp__tablet__screen", rawInput = "{}").displayTitle)
+    }
+
+    @Test
+    fun antigravitysTabletCallsReadTheSame() {
+        // Antigravity titles them "Run mcp_tablet_<tool>" (protocol 21): the same words as Claude's.
+        val tap = """{"target": {"content_contains": "Send"}}"""
+        assertEquals(describe("tap", tap), TabletActions.describe("Run mcp_tablet_tap", tap))
+        assertEquals("Tap “Send”", ToolCall("t1", "Run mcp_tablet_tap", rawInput = tap).displayTitle)
+        val type = """{"text": "my secret", "submit": true}"""
+        val words = TabletActions.describe("Run mcp_tablet_type", type)!!
+        assertEquals(describe("type", type), words)
+        assertTrue("secret" !in words, "the text typed is never shown")
+        assertEquals("Press Back", ToolCall("t1", "Run mcp_tablet_key", rawInput = """{"key": "back"}""").displayTitle)
+        assertNull(TabletActions.describe("Run mcp_plasmallm_tap", """{"x": 1, "y": 2}"""))
     }
 
     @Test

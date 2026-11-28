@@ -134,6 +134,9 @@ class PixelPeopleTest {
         assertEquals("search", Activity.poseFor(tool("grep foo", "search").activity))
         assertEquals("tablet", Activity.poseFor(tool("mcp__tablet__screen", "other").activity))
         assertEquals("plane", Activity.poseFor(tool("mcp__plasmallm__note_send", "other").activity))
+        // Antigravity's names (protocol 21): the same poses.
+        assertEquals("tablet", Activity.poseFor(tool("Run mcp_tablet_tap", "other").activity))
+        assertEquals("plane", Activity.poseFor(tool("Run mcp_plasmallm_note_send", "other").activity))
         assertEquals("think", Activity.poseFor(tool("Read Main.kt", "read", status = "completed").activity))
         assertEquals("talk", Activity.poseFor(idle.copy(busy = true, items = listOf(ChatItem.Agent(1, null, "hi"))).activity))
         assertEquals("stop", Activity.poseFor(idle.copy(busy = true, cancelling = true).activity))

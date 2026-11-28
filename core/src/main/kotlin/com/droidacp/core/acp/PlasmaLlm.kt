@@ -39,9 +39,12 @@ object PlasmaLlm {
      * 16, a tool's pictures in its content, which needed nothing here; 17, a project folder's
      * to-do list, read only ([TODO]); 18, pictures on the laptop sent as pictures, which needed
      * nothing here either; 19, the break room: each tab's `onBreak`, set with [BREAK_METHOD]
-     * ([BREAK]).
+     * ([BREAK]); 20, more clothes: a person's `bottom` and `bottomcolor` ([PlasmaPerson]) and
+     * holiday accessories; 21, PlasmaLLM's own "Always allow … in this chat" option in a
+     * permission request (shown like any other) and agents like Antigravity, whose tools are
+     * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]).
      */
-    const val PROTOCOL = 19
+    const val PROTOCOL = 21
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
