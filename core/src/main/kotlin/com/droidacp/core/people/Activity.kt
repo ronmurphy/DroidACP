@@ -2,6 +2,7 @@ package com.droidacp.core.people
 
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
+import com.droidacp.core.chat.ToolNames
 
 /**
  * What an agent is doing, as one word: PlasmaLLM's vocabulary for a tab's `activity`
@@ -88,7 +89,7 @@ object Activity {
     fun ofTool(title: String, kind: String): String {
         val t = title.trim()
         return when {
-            t.startsWith("mcp__tablet__") -> "tablet"
+            ToolNames.isTablet(t) -> "tablet"
             t.contains("note_send") -> "note"
             kind in setOf("read", "edit", "delete", "move", "search", "execute", "fetch", "think") -> kind
             else -> "tool"

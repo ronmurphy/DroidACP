@@ -241,6 +241,17 @@ comes to the front. A break only moves the person: its agent goes on working,
 with a spinner in the room's list. Errors (`no_tab`, `unsupported` in
 PlasmaLLM's widget) come up as a toast.
 
+PlasmaLLM 20 adds more clothes to each tab's `person`: `bottom` (pants,
+shorts, skirt, dress) and `bottomcolor`, read into `PlasmaPerson` and drawn
+from sprites.txt's `bottom` sections, plus holiday accessories. PlasmaLLM 21
+adds its own "Always allow … in this chat" option to a permission request
+whose agent offers none (`optionId` `plasmallm-allow-in-chat`). The approval
+dialog shows it like any other option and answers with its id. 21 also brings
+agents like Antigravity, which title an MCP tool "Run mcp_<server>_<tool>"
+where Claude writes `mcp__<server>__<tool>`. `ToolNames.parse` reads both, so
+the cards' names, the tablet's actions in words (`TabletActions`) and the
+people's tablet pose work for either.
+
 PlasmaLLM 5 passes on turns from outside it, for a chat with Remote Control
 on: a message typed in the Claude app, or a turn Claude starts by itself. They
 come as any turn sent from elsewhere (`started`, maybe no prompt chunk, the

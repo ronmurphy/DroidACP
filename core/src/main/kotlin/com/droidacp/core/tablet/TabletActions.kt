@@ -1,5 +1,6 @@
 package com.droidacp.core.tablet
 
+import com.droidacp.core.chat.ToolNames
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -12,22 +13,21 @@ import kotlin.math.roundToLong
  * The tablet's actions in words, for their cards, the widget and the notification (plan
  * D12): `Tap "Send"` instead of `tap · tablet` and the raw arguments. They're TabDesk's
  * acting tools (tool list 2, TabDesk's docs/agent-control.md), as the agent in PlasmaLLM
- * calls them (`mcp__tablet__tap`).
+ * calls them: `mcp__tablet__tap` (Claude) or "Run mcp_tablet_tap" (Antigravity).
  *
  * Only the arguments are described: what the agent asked for, not what's on the screen.
  * A text to type is never in the words, only how long it is, since the notification can be
  * on the lock screen. (The card's raw arguments still hold it, shown when the card is opened.)
  */
 object TabletActions {
-    // mcp__tablet__<tool>, as PlasmaLLM names the tablet's tools.
-    private val title = Regex("mcp__tablet__(\\w+)", RegexOption.IGNORE_CASE)
-
     /** The longest quote of a target, so a card stays one line. */
     const val QUOTE_CHARS = 40
 
     /** [toolTitle]'s action in words, from [rawInput] (the call's arguments as JSON); null if it isn't one of the tablet's actions. */
     fun describe(toolTitle: String, rawInput: String?): String? {
-        val tool = title.matchEntire(toolTitle.trim())?.groupValues?.get(1)?.lowercase() ?: return null
+        val tool = ToolNames.parse(toolTitle)
+            ?.takeIf { it.first.equals(ToolNames.TABLET_SERVER, ignoreCase = true) }
+            ?.second?.lowercase() ?: return null
         val input = parse(rawInput) ?: return null
         return when (tool) {
             "tap" -> tap(input)
