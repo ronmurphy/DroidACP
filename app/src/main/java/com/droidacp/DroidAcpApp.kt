@@ -161,13 +161,14 @@ class DroidAcpApp : Application() {
 
     @OptIn(FlowPreview::class)
     private fun watchController() {
-        // Run the foreground service exactly while we're connecting or connected.
+        // Run the foreground service while we're connecting or connected, or waiting to connect
+        // again by itself (the tablet's relay). It stops itself when that ends: stopping it from
+        // here could come before it has started, which crashes the app.
         appScope.launch {
             controller.state
-                // Also while waiting to connect again by itself (the tablet's relay).
-                .map { it.status == ConnectionStatus.Connecting || it.status == ConnectionStatus.Connected || it.reconnecting }
+                .map(AgentService::wanted)
                 .distinctUntilChanged()
-                .collect { live -> if (live) AgentService.start(this@DroidAcpApp) else AgentService.stop(this@DroidAcpApp) }
+                .collect { live -> if (live) AgentService.start(this@DroidAcpApp) }
         }
 
         // Which agent the tablet's relay connects to after a reboot, if any (plan D15).

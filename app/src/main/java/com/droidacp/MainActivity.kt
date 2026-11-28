@@ -94,12 +94,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        // Back from Android's "Install unknown apps" page: the update goes on if it's now allowed.
-        app.updater.resumed()
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
@@ -327,9 +321,10 @@ class MainActivity : ComponentActivity() {
                 workingAgent = state.agentName.takeIf { state.isConnected && state.busy },
                 onComputer = state.profile?.isPlasmaLlm == true,
                 canNotify = Notifications.canNotify(this),
+                downloadPlace = app.updater::downloadPlace,
             ),
             onUpdate = { app.updater.update(it) },
-            onOpenSettings = { app.updater.openPermissionSettings(this) },
+            onOpenDownloads = { app.updater.openDownloadFolder(this) },
             onCheckAgain = { app.updater.check() },
             onDismiss = { app.updater.dismiss() },
         )

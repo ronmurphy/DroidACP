@@ -15,6 +15,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -36,6 +40,8 @@ data class UpdateContext(
     val onComputer: Boolean,
     /** A notification can say when the update is done (Android 13+ asks for that). */
     val canNotify: Boolean,
+    /** Where a downloaded update is, in words. */
+    val downloadPlace: (Release) -> String = { "Download/DroidACP-${it.version}.apk" },
 )
 
 /** "Check for updates" from the ⋮ menu, from checking to handing the APK to Android. */
@@ -44,7 +50,8 @@ fun UpdateDialog(
     state: UpdateState,
     info: UpdateContext,
     onUpdate: (Release) -> Unit,
-    onOpenSettings: () -> Unit,
+    /** False if no app could open the Download folder. */
+    onOpenDownloads: () -> Boolean,
     onCheckAgain: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -120,19 +127,6 @@ fun UpdateDialog(
             dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         )
 
-        is UpdateState.NeedsPermission -> AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Allow DroidACP to install updates") },
-            text = {
-                Text(
-                    "Android asks once before an app installs anything. In the page that opens, switch on \"Allow from this source\" " +
-                        "for DroidACP, then come back: the update goes on by itself.",
-                )
-            },
-            confirmButton = { TextButton(onClick = onOpenSettings) { Text("Open settings") } },
-            dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
-        )
-
         is UpdateState.Downloading -> AlertDialog(
             onDismissRequest = {},
             title = { Text("Downloading ${state.release.version}") },
@@ -151,20 +145,37 @@ fun UpdateDialog(
             confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         )
 
-        is UpdateState.Installing -> AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Installing ${state.release.version}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text(
-                        "If Android asks you to confirm the update, or Play Protect offers to scan it first, say yes. ${closingNote(info)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("Hide") } },
-        )
+        is UpdateState.Downloaded -> {
+            var noFolder by remember(state) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("DroidACP ${state.release.version} is downloaded") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "It matches the release on GitHub. To install it, tap Open Download folder, then " +
+                                "DroidACP-${state.release.version}.apk. Android asks \"Update this app?\" (the first time, it may ask " +
+                                "you to let the Files app install apps), and Play Protect may scan it first.",
+                        )
+                        Text(
+                            "Open it from the Download folder: from the download's notification or Android's Downloads list, " +
+                                "Android won't install it, because DroidACP doesn't have permission to install apps.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        if (noFolder) {
+                            Text(
+                                "No app here opens the folder. Open your files app and find ${info.downloadPlace(state.release)}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Text(closingNote(info), style = MaterialTheme.typography.bodySmall)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { if (!onOpenDownloads()) noFolder = true }) { Text("Open Download folder") } },
+                dismissButton = { TextButton(onClick = onDismiss) { Text("Later") } },
+            )
+        }
 
         is UpdateState.Failed -> AlertDialog(
             onDismissRequest = onDismiss,

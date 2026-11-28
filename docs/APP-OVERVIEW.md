@@ -113,32 +113,54 @@ check.
    `[skip ci]` are left out.
 3. **Can it update?** A copy not signed with the release key (a debug build) is
    told it can't. Android would refuse a release over it.
-4. **Download and check** to `cacheDir/update`, with progress. Then:
+4. **Download** with Android's `DownloadManager`, into the public Download
+   folder (DroidACP's own folder before Android 10, which needs no storage
+   permission there). The ids are kept, so the next update or `UpdatedReceiver`
+   deletes them again. Its notification shows progress only (see 6).
+5. **Check** a copy in `cacheDir/update`, then delete the copy:
    - the SHA-256 must match GitHub's digest;
    - the APK must be `com.droidacp`, with a higher versionCode;
    - it must have the same signer as this copy.
-5. **Install.** First "Install unknown apps" (`canRequestPackageInstalls`), the
-   one time Android asks. The update goes on in `onResume` when it's allowed.
-   Then a `PackageInstaller` session with `USER_ACTION_NOT_REQUIRED`, which
-   needs `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. Without that permission, Android
-   16 asked "Update this app?", and then Play Protect offered a scan.
-   `UpdateReceiver` gets Android's answer:
-   - it opens Android's own dialog when Android still wants to ask;
-   - it puts the failure in words;
-   - after a Cancel in Android's dialog, it offers the update again.
-6. **Afterwards.** Android stops the app to replace it. `UpdatedReceiver`
+   A download that fails a check is deleted.
+6. **The user installs it.** **Open Download folder** opens Files at
+   `primary:Download` (`ACTION_VIEW`, `MIME_TYPE_DIR`). Tapping the APK there
+   starts Android's installer, which asks "Update this app?". Play Protect may
+   scan it first.
+   - DroidACP has no `REQUEST_INSTALL_PACKAGES`, on purpose. Play Protect scans
+     on the A16 emulator gave:
+
+     | Build | Verdict |
+     |---|---|
+     | 0.1.113: that permission, a quiet `PackageInstaller` self-update with `UPDATE_PACKAGES_WITHOUT_USER_ACTION` | "Harmful app blocked" (also on the user's phone) |
+     | The same, always asking first | "Harmful app blocked" |
+     | The same with only the permission removed | "This app looks safe" |
+     | 0.1.112's code, rebuilt as an unseen APK | "This app looks safe" |
+
+   - Without the permission, two ways to open the download fail. Android's
+     installer drops it, logging "Requesting uid N needs to declare permission
+     REQUEST_INSTALL_PACKAGES":
+     - the "Download complete" notification;
+     - the file in Files' Downloads list.
+     Both hand the installer the downloading app's uid. Opened from the folder
+     (Internal storage › Download), the caller is Files, and it installs. So
+     the download has no completion notification, and the button opens the
+     folder.
+7. **Afterwards.** Android stops the app to replace it. `UpdatedReceiver`
    (`MY_PACKAGE_REPLACED`) runs in the new version:
-   - it deletes the download;
-   - after DroidACP's own update, it posts "DroidACP updated to X". A tap
-     reconnects to the last chat. Android doesn't let an app open itself from
-     there.
+   - it deletes the download, from Downloads too;
+   - after an update from Check for updates, it posts "DroidACP updated to X".
+     A tap reconnects to the last chat. Android doesn't let an app open itself
+     from there.
    - it connects the tablet's relay again, as after a reboot (plan D15).
    The version being installed is saved with `commit()`, not `apply()`, because
    the process can die before `apply()` writes.
 
-Tested on the TabDesk_A16 emulator (Android 16), from a release-signed 0.1.100
-to GitHub's 0.1.112, with the prompt and without it. The notification was tested
-with a later build installed over it, and a debug build was refused.
+Tested on the TabDesk_A16 emulator (Android 16), from a release-signed 0.1.100:
+- check, download, and the checks;
+- Open Download folder, Android's prompt, and the update to GitHub's 0.1.113;
+- "DroidACP updated to" after it;
+- the download deleted after the next update;
+- a debug build refused.
 
 ## ACP: what the client supports
 
