@@ -42,11 +42,17 @@ its messages are passed along in memory.
    (`.github/workflows/android.yml`), and newer builds install over older ones.
 3. To update later, choose **Check for updates** in the ⋮ menu (in a chat, or on the
    agents screen). If a newer release is out, DroidACP lists what's new, downloads
-   it from GitHub, checks it and installs it. Android asks once to let DroidACP
-   install apps ("Install unknown apps"). DroidACP closes while it's replaced, and
-   a notification opens your chat again. A chat on a PlasmaLLM computer goes on
-   meanwhile. Test builds you made yourself (signed with the development key) can't
-   update themselves this way.
+   it into your Download folder and checks it against the release on GitHub.
+   **Open Download folder** then shows it: tap it there, and Android asks "Update
+   this app?". Play Protect may scan it first. DroidACP closes while it's
+   replaced, and a notification opens your chat again. A chat on a PlasmaLLM
+   computer goes on meanwhile.
+   - DroidACP doesn't install updates itself. An app allowed to install apps was
+     flagged by Play Protect as harmful (0.1.113).
+   - Open the update from the Download folder. From the download notification or
+     Android's Downloads list, Android won't install it.
+   - Test builds you made yourself (signed with the development key) can't
+     update this way.
 
 Requires Android 8.0+; built for Android 15 (API 35).
 

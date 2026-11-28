@@ -1,15 +1,16 @@
 package com.droidacp.update
 
 import android.annotation.SuppressLint
-import android.app.PendingIntent
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.Settings
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
 import com.droidacp.BuildConfig
@@ -18,7 +19,7 @@ import com.droidacp.core.update.Releases
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +39,7 @@ import kotlin.coroutines.cancellation.CancellationException
 sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
+
     /** Nothing newer: [newest] is GitHub's newest release (a test build may be ahead of it). */
     data class Latest(val version: String, val newest: String) : UpdateState
 
@@ -46,21 +48,23 @@ sealed interface UpdateState {
 
     /** This copy is signed with another key (a debug build), so a release can't replace it. */
     data class CantUpdateItself(val release: Release) : UpdateState
-
-    /** Android's "Install unknown apps" is off for DroidACP: switched on in Settings, then the update goes on. */
-    data class NeedsPermission(val release: Release) : UpdateState
     data class Downloading(val release: Release, val done: Long, val total: Long) : UpdateState
 
-    /** Handed to Android, which closes DroidACP to replace it. */
-    data class Installing(val release: Release) : UpdateState
+    /** In Downloads and checked: the user opens it there, and Android's installer takes over. */
+    data class Downloaded(val release: Release) : UpdateState
     data class Failed(val message: String, val release: Release?) : UpdateState
 }
 
 /**
- * "Check for updates" in the ⋮ menu: asks GitHub for DroidACP's newest release, and if it's
- * newer, downloads its APK, checks it (GitHub's SHA-256, the package, the version and the
- * signing key), and installs it with Android's package installer. Android then stops DroidACP
- * to replace it; [UpdatedReceiver] runs in the new version.
+ * "Check for updates" in the ⋮ menus: asks GitHub for DroidACP's newest release, and if it's
+ * newer, downloads its APK with Android's download manager, into Downloads, and checks it
+ * (GitHub's SHA-256, the package, the version and the signing key). The user then opens the
+ * download, and Android's installer replaces DroidACP; [UpdatedReceiver] runs in the new version.
+ *
+ * DroidACP doesn't install it itself. With REQUEST_INSTALL_PACKAGES, which that needs, Play
+ * Protect called DroidACP "harmful" (0.1.113, and a test build that always asked first); the
+ * same build without that permission "looks safe". An app that can install what it downloads
+ * looks like malware that does.
  *
  * Built after TabDesk's updater (Updates.kt), with what its agent learned on the user's tablet.
  */
@@ -70,7 +74,7 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
 
     private var job: Job? = null
 
-    // What's new, kept for offering the same release again after a cancel.
+    // What's new, kept for offering the same release again.
     private val lastNotes = ConcurrentHashMap<String, List<String>>()
 
     private val http by lazy {
@@ -80,14 +84,15 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
             .build()
     }
 
+    private val downloads: DownloadManager? get() = context.getSystemService(DownloadManager::class.java)
+
     val currentVersion: String get() = BuildConfig.VERSION_NAME
 
     fun check() {
-        if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading || _state.value is UpdateState.Installing) return
+        if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
         _state.value = UpdateState.Checking
         job?.cancel()
         job = scope.launch(Dispatchers.IO) {
-            deleteDownloads()
             val result = try {
                 val release = Releases.parseLatest(get(Releases.LATEST_URL))
                     ?: throw UpdateException("GitHub's answer didn't name a release.")
@@ -106,83 +111,81 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    /** "Update": asks for Android's permission if it's still needed, then downloads and installs. */
+    /** "Update": downloads it into Downloads with Android's download manager, then checks it. */
     fun update(release: Release) {
-        if (_state.value is UpdateState.Downloading || _state.value is UpdateState.Installing) return
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            _state.value = UpdateState.NeedsPermission(release)
+        if (_state.value is UpdateState.Downloading) return
+        val asset = release.apk
+        if (asset == null) {
+            _state.value = UpdateState.Failed("Version ${release.version} has no APK on GitHub yet. Its build may still be uploading it: try again in a few minutes.", release)
             return
         }
         job?.cancel()
-        _state.value = UpdateState.Downloading(release, 0, release.apk?.size ?: 0)
+        _state.value = UpdateState.Downloading(release, 0, asset.size)
         job = scope.launch(Dispatchers.IO) {
+            // An earlier one, not installed: this one replaces it.
+            removeDownloads(context)
+            var id = -1L
             try {
-                val apk = download(release)
-                verify(apk, release)
+                id = enqueue(release, asset.url)
+                while (true) {
+                    delay(400)
+                    val progress = query(id) ?: throw UpdateException("The download was cancelled.")
+                    when (progress.status) {
+                        DownloadManager.STATUS_SUCCESSFUL -> break
+                        DownloadManager.STATUS_FAILED -> throw UpdateException("The download failed (${downloadFailure(progress.reason)}). Try again.")
+                        else -> whileDownloading(UpdateState.Downloading(release, progress.done, progress.total.takeIf { it > 0 } ?: asset.size))
+                    }
+                }
+                verify(id, release)
+                // Saved with commit(), not apply(): Android stops DroidACP to replace it, maybe before apply() writes.
+                rememberUpdatingTo(context, release.version)
                 // Not if "Cancel" was tapped meanwhile.
-                if (!whileDownloading(UpdateState.Installing(release))) return@launch
-                install(apk, release)
+                whileDownloading(UpdateState.Downloaded(release))
             } catch (e: CancellationException) {
-                deleteDownloads()
+                removeDownloads(context)
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Update failed", e)
-                deleteDownloads()
-                forgetUpdatingTo(context)
+                removeDownloads(context)
                 // A download stopped by "Cancel" isn't a failure to tell.
                 if (isActive) _state.value = UpdateState.Failed(reason(e), release)
             }
         }
     }
 
-    /** Opens Android's "Install unknown apps" page for DroidACP. */
-    fun openPermissionSettings(from: Context) {
-        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+    /**
+     * The Download folder in the Files app, where the user taps the APK to install it. Not
+     * Android's Downloads list: from there, Android drops the install (see [enqueue]).
+     * False if no app opens it.
+     */
+    fun openDownloadFolder(from: Context): Boolean {
+        val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "primary:${Environment.DIRECTORY_DOWNLOADS}"
+        } else {
+            "primary:Android/data/${context.packageName}/files/${Environment.DIRECTORY_DOWNLOADS}"
+        }
+        val uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", folder)
+        val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
         if (from !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
+        return try {
             from.startActivity(intent)
+            true
         } catch (e: Exception) {
-            _state.value = UpdateState.Failed("This device has no \"Install unknown apps\" page to open.", (state.value as? UpdateState.NeedsPermission)?.release)
+            Log.w(TAG, "No app opens the Download folder", e)
+            false
         }
     }
 
-    /** Back in DroidACP (from Settings, perhaps): go on with the update once it's allowed. */
-    fun resumed() {
-        val waiting = _state.value as? UpdateState.NeedsPermission ?: return
-        if (context.packageManager.canRequestPackageInstalls()) update(waiting.release)
-    }
+    /** Where the update is, in words, for when the folder can't be opened. */
+    fun downloadPlace(release: Release): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "Download/DroidACP-${release.version}.apk"
+        else "Android/data/${context.packageName}/files/Download/DroidACP-${release.version}.apk"
 
-    /** "Not now", "Close" or "Cancel". An install already handed to Android goes on. */
+    /** "Not now", "Close" or "Cancel". A download in progress is cancelled; a finished one stays in Downloads. */
     fun dismiss() {
-        if (_state.value is UpdateState.Installing) {
-            _state.value = UpdateState.Idle
-            return
-        }
         job?.cancel()
         job = null
         _state.value = UpdateState.Idle
-        scope.launch(Dispatchers.IO) { deleteDownloads() }
-    }
-
-    /** From [UpdateReceiver]: Android's answer to the install. */
-    internal fun installAnswered(status: Int, message: String?) {
-        val release = (_state.value as? UpdateState.Installing)?.release
-        when (status) {
-            // Android asked the user and is waiting: its own dialog says the rest.
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> return
-            // Seldom seen: Android stops DroidACP to replace it.
-            PackageInstaller.STATUS_SUCCESS -> _state.value = UpdateState.Idle
-            else -> {
-                forgetUpdatingTo(context)
-                _state.value = if (status == PackageInstaller.STATUS_FAILURE_ABORTED && release != null) {
-                    // "Cancel" in Android's dialog: offer it again.
-                    UpdateState.Available(release, lastNotes[release.version].orEmpty())
-                } else {
-                    UpdateState.Failed(installFailure(status, message), release)
-                }
-            }
-        }
-        if (status != PackageInstaller.STATUS_SUCCESS) scope.launch(Dispatchers.IO) { deleteDownloads() }
     }
 
     private fun whatsNew(release: Release): List<String> = try {
@@ -208,41 +211,42 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         }
     }
 
-    private suspend fun download(release: Release): File {
-        val asset = release.apk ?: throw UpdateException("Version ${release.version} has no APK on GitHub yet. Its build may still be uploading it: try again in a few minutes.")
-        val dir = File(context.cacheDir, DIR).apply { mkdirs() }
-        val file = File(dir, "DroidACP-${release.version}.apk")
-        val request = Request.Builder().url(asset.url).header("User-Agent", "DroidACP/$currentVersion").build()
-        val sha = MessageDigest.getInstance("SHA-256")
-        http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw UpdateException("The download failed: GitHub answered ${response.code}.")
-            val body = response.body ?: throw UpdateException("The download came back empty.")
-            val total = body.contentLength().takeIf { it > 0 } ?: asset.size
-            var done = 0L
-            var shown = 0L
-            body.byteStream().use { input ->
-                file.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        kotlin.coroutines.coroutineContext.ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        output.write(buffer, 0, n)
-                        sha.update(buffer, 0, n)
-                        done += n
-                        if (done - shown >= 64 * 1024 || done == total) {
-                            shown = done
-                            whileDownloading(UpdateState.Downloading(release, done, total))
-                        }
-                    }
-                }
-            }
+    private fun enqueue(release: Release, url: String): Long {
+        val manager = downloads ?: throw UpdateException("This device has no download manager.")
+        val name = "DroidACP-${release.version}.apk"
+        val request = DownloadManager.Request(Uri.parse(url))
+            .addRequestHeader("User-Agent", "DroidACP/$currentVersion")
+            .setTitle("DroidACP ${release.version}")
+            .setDescription("DroidACP's update from GitHub")
+            .setMimeType(APK)
+            // Progress only: tapping "Download complete" (or the file in Android's Downloads list)
+            // hands the install to Android as DroidACP's, which has no permission to install,
+            // so Android drops it. Opened from the Download folder, it installs.
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+        // Android 10+ needs no storage permission for Downloads; before, DroidACP's own folder does.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        } else {
+            request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
         }
-        val digest = sha.digest().joinToString("") { "%02x".format(it) }
-        if (asset.sha256 != null && digest != asset.sha256) {
-            throw UpdateException("The download doesn't match the release on GitHub (its SHA-256 differs), so it wasn't installed. Try again.")
+        val id = manager.enqueue(request)
+        rememberDownload(context, id)
+        return id
+    }
+
+    private class Progress(val status: Int, val done: Long, val total: Long, val reason: Int)
+
+    private fun query(id: Long): Progress? {
+        val cursor = downloads?.query(DownloadManager.Query().setFilterById(id)) ?: return null
+        cursor.use { c ->
+            if (!c.moveToFirst()) return null
+            return Progress(
+                status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)),
+                reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)),
+            )
         }
-        return file
     }
 
     /** Moves on to [next] only while still downloading (not after "Cancel"); true if it did. */
@@ -252,49 +256,47 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         return moved
     }
 
-    /** The APK must be DroidACP, newer than this copy, and signed with the same key. */
-    private fun verify(apk: File, release: Release) {
-        val pm = context.packageManager
-        val archive = archiveInfo(pm, apk) ?: throw UpdateException("The download isn't an app Android can read. Try again.")
-        if (archive.packageName != context.packageName) throw UpdateException("The download isn't DroidACP (it's ${archive.packageName}), so it wasn't installed.")
-        val installed = installedInfo(pm)
-        if (PackageInfoCompat.getLongVersionCode(archive) <= PackageInfoCompat.getLongVersionCode(installed)) {
-            throw UpdateException("Version ${archive.versionName ?: release.version} isn't newer than this copy (${installed.versionName}).")
-        }
-        val theirs = signers(archive)
-        val ours = signers(installed)
-        // Android checks this as well; this says why in words. An APK whose signers can't be read is left to Android.
-        if (theirs != null && ours != null && theirs != ours) {
-            throw UpdateException("The download is signed with another key than this copy of DroidACP, so Android won't install it over it.")
-        }
-    }
-
-    private fun install(apk: File, release: Release) {
-        val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(context.packageName)
-            // DroidACP updating itself, with UPDATE_PACKAGES_WITHOUT_USER_ACTION: Android 12+ needn't
-            // ask. If it does ask (or Play Protect wants a scan), UpdateReceiver opens its dialog.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-        }
-        val id = installer.createSession(params)
+    /**
+     * The download must match GitHub's SHA-256, be DroidACP, be newer than this copy, and be
+     * signed with the same key. A copy in DroidACP's cache is checked, then deleted.
+     */
+    private fun verify(id: Long, release: Release) {
+        val manager = downloads ?: throw UpdateException("This device has no download manager.")
+        val dir = File(context.cacheDir, DIR).apply { mkdirs() }
+        val copy = File(dir, "check.apk")
         try {
-            installer.openSession(id).use { session ->
-                session.openWrite("DroidACP.apk", 0, apk.length()).use { out ->
-                    apk.inputStream().use { it.copyTo(out) }
-                    session.fsync(out)
+            val sha = MessageDigest.getInstance("SHA-256")
+            ParcelFileDescriptor.AutoCloseInputStream(manager.openDownloadedFile(id)).use { input ->
+                copy.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        sha.update(buffer, 0, n)
+                    }
                 }
-                // Saved with commit(), not apply(): Android may stop the process before apply() writes.
-                rememberUpdatingTo(context, release.version)
-                val intent = Intent(context, UpdateReceiver::class.java).setAction(UpdateReceiver.ACTION)
-                // Mutable: Android adds the result to it.
-                val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-                val pending = PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
-                session.commit(pending.intentSender)
             }
-        } catch (e: Exception) {
-            runCatching { installer.abandonSession(id) }
-            throw e
+            val digest = sha.digest().joinToString("") { "%02x".format(it) }
+            val expected = release.apk?.sha256
+            if (expected != null && digest != expected) {
+                throw UpdateException("The download doesn't match the release on GitHub (its SHA-256 differs), so it was deleted. Try again.")
+            }
+            val pm = context.packageManager
+            val archive = archiveInfo(pm, copy) ?: throw UpdateException("The download isn't an app Android can read. Try again.")
+            if (archive.packageName != context.packageName) throw UpdateException("The download isn't DroidACP (it's ${archive.packageName}), so it was deleted.")
+            val installed = installedInfo(pm)
+            if (PackageInfoCompat.getLongVersionCode(archive) <= PackageInfoCompat.getLongVersionCode(installed)) {
+                throw UpdateException("Version ${archive.versionName ?: release.version} isn't newer than this copy (${installed.versionName}).")
+            }
+            val theirs = signers(archive)
+            val ours = signers(installed)
+            // Android checks this as well; this says why in words. An APK whose signers can't be read is left to Android.
+            if (theirs != null && ours != null && theirs != ours) {
+                throw UpdateException("The download is signed with another key than this copy of DroidACP, so Android wouldn't install it over it. It was deleted.")
+            }
+        } finally {
+            copy.delete()
         }
     }
 
@@ -304,33 +306,30 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
         return Releases.RELEASE_CERT_SHA256 in ours
     }
 
-    private fun deleteDownloads() {
-        File(context.cacheDir, DIR).listFiles()?.forEach { it.delete() }
-    }
-
     private fun reason(e: Exception): String = when (e) {
         is UpdateException -> e.message.orEmpty()
         is IOException -> "Couldn't reach GitHub: ${e.message ?: e.javaClass.simpleName}. Check the connection and try again."
         else -> "Something went wrong: ${e.message ?: e.javaClass.simpleName}"
     }
 
-    private fun installFailure(status: Int, message: String?): String = when (status) {
-        PackageInstaller.STATUS_FAILURE_ABORTED -> "The update was cancelled."
-        PackageInstaller.STATUS_FAILURE_BLOCKED -> "Android blocked the update."
-        PackageInstaller.STATUS_FAILURE_CONFLICT -> "Android wouldn't replace this copy (a conflict with what's installed)."
-        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Android says the update doesn't fit this copy (it may be signed with another key)."
-        PackageInstaller.STATUS_FAILURE_INVALID -> "Android says the download isn't a valid app. Try again."
-        PackageInstaller.STATUS_FAILURE_STORAGE -> "There isn't enough storage space for the update."
-        else -> "Android couldn't install the update."
-    } + (message?.takeIf { it.isNotBlank() }?.let { "\n\n($it)" } ?: "")
+    private fun downloadFailure(reason: Int): String = when (reason) {
+        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "not enough storage space"
+        DownloadManager.ERROR_HTTP_DATA_ERROR, DownloadManager.ERROR_CANNOT_RESUME -> "the connection broke off"
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS, DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "GitHub's answer was unexpected"
+        DownloadManager.ERROR_FILE_ALREADY_EXISTS, DownloadManager.ERROR_FILE_ERROR -> "it couldn't be saved in Downloads"
+        in 400..599 -> "GitHub answered $reason"
+        else -> "error $reason"
+    }
 
     private class UpdateException(message: String) : Exception(message)
 
     companion object {
         private const val TAG = "Updater"
         private const val DIR = "update"
+        private const val APK = "application/vnd.android.package-archive"
         private const val PREFS = "update"
         private const val KEY_UPDATING_TO = "updatingTo"
+        private const val KEY_DOWNLOADS = "downloads"
 
         @Suppress("DEPRECATION")
         private fun archiveInfo(pm: PackageManager, apk: File): PackageInfo? {
@@ -364,21 +363,32 @@ class Updater(private val context: Context, private val scope: CoroutineScope) {
             prefs(context).edit().putString(KEY_UPDATING_TO, version).commit()
         }
 
-        @SuppressLint("ApplySharedPref")
-        private fun forgetUpdatingTo(context: Context) {
-            prefs(context).edit().remove(KEY_UPDATING_TO).commit()
-        }
-
         /** The version DroidACP was updating itself to, if it was; forgotten once read. */
+        @SuppressLint("ApplySharedPref")
         fun takeUpdatingTo(context: Context): String? {
             val version = prefs(context).getString(KEY_UPDATING_TO, null) ?: return null
-            forgetUpdatingTo(context)
+            prefs(context).edit().remove(KEY_UPDATING_TO).commit()
             return version
         }
 
-        /** After an update: the downloaded APK isn't needed. */
-        fun cleanUp(context: Context) {
+        @SuppressLint("ApplySharedPref")
+        private fun rememberDownload(context: Context, id: Long) {
+            val ids = prefs(context).getStringSet(KEY_DOWNLOADS, emptySet()).orEmpty() + id.toString()
+            prefs(context).edit().putStringSet(KEY_DOWNLOADS, ids).commit()
+        }
+
+        /** Deletes DroidACP's downloaded updates, from Downloads too, and forgets them. */
+        @SuppressLint("ApplySharedPref")
+        private fun removeDownloads(context: Context) {
+            val ids = prefs(context).getStringSet(KEY_DOWNLOADS, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }
+            if (ids.isNotEmpty()) {
+                runCatching { context.getSystemService(DownloadManager::class.java)?.remove(*ids.toLongArray()) }
+                prefs(context).edit().remove(KEY_DOWNLOADS).commit()
+            }
             File(context.cacheDir, DIR).listFiles()?.forEach { it.delete() }
         }
+
+        /** After an update: the downloaded APK isn't needed, in Downloads or anywhere. */
+        fun cleanUp(context: Context) = removeDownloads(context)
     }
 }
