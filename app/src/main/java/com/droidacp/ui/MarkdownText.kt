@@ -21,11 +21,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -46,8 +49,13 @@ import com.droidacp.core.markdown.Markdown
 @Composable
 fun MarkdownText(markdown: String, modifier: Modifier = Modifier) {
     val blocks = remember(markdown) { Markdown.parseBlocks(markdown) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (block in blocks) MarkdownBlock(block)
+    val context = LocalContext.current
+    val links = remember(context) { ChatLinks(context) }
+    // The links' taps go to ChatLinks, which never lets one close DroidACP.
+    CompositionLocalProvider(LocalUriHandler provides links) {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (block in blocks) MarkdownBlock(block)
+        }
     }
 }
 
