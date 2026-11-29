@@ -805,6 +805,51 @@ kkkkkkkkkkkkkkkkkkkkkkkkkk
 .knnnnnnnnnnnnnnnnnnnnnnk.
 .kkkkkkkkkkkkkkkkkkkkkkkk.
 
+# Making art (the `art` activity): at an easel with a small landscape, painting a red
+# stroke on the canvas's bare part, a palette in the other hand.
+pose paint
+head 15 3
+eyes open
+grid base 0 4
+kkkkkkkkkkkk
+kUUUUUUUYYUk
+kUUUUUUYYYYk
+kUUUUUUUYYUk
+kUUUUUUUUUUk
+kUUVVUUUUUUk
+kUVVVVUUVVUk
+kVVVVVVVVVVk
+kVVVVVVVVVVk
+kCCCCCCCCCCk
+kCCCCCCCCCCk
+kCCCCCCCCCCk
+kCCCCCCCCCCk
+kkkkkkkkkkkk
+knnnnnnnnnnk
+kkkkkkkkkkkk
+.knk....knk.
+.knk....knk.
+.knk....knk.
+.knk....knk.
+knk......knk
+knk......knk
+kkk......kkk
+
+use torso-point-left 7 13
+use legs-stand 14 21
+@head
+letter 19 15
+grid over 2 13
+RRRRg.
+.....N
+
+grid over 26 17
+.kkkkk
+kNRNYk
+kNNNUk
+kVNNNk
+.kkkk.
+
 pose search
 head 10 3
 eyes open
