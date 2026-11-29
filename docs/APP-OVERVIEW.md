@@ -437,7 +437,7 @@ PlasmaLLM went the shared-session way: see [PlasmaLLM companion](#plasmallm-comp
 PlasmaLLM (a Qt desktop ACP client, a separate repository) hosts DroidACP on port
 8766, over Tailscale only, letting in devices of the computer's own Tailscale
 account (no token). The link between the two apps is a written spec in
-PlasmaLLM's repository, `docs/companion-protocol.md` (DroidACP speaks version 22);
+PlasmaLLM's repository, `docs/companion-protocol.md` (DroidACP speaks version 23);
 changes go through it, with a version bump. DroidACP's side:
 
 - `ProfileKind.PlasmaLlm`: the user types the computer's Tailscale name;
@@ -464,6 +464,33 @@ changes go through it, with a version bump. DroidACP's side:
   again. The entire conversation comes as before, with its total for "Opening the
   chat… 340 of 1,200 messages". An older PlasmaLLM is never asked. Tests:
   `ShorterHistoryTest` (a fake PlasmaLLM 22).
+- **A message while the agent works** (protocol 23, PlasmaLLM's item 41): while
+  `busy`, Send stays beside Stop (`ChatState.canSteer`), and `AgentController.steer`
+  sends `_session/steering {sessionId, prompt}`. The message is shown at once as a
+  steered bubble (`ChatItem.User.steered`, purple, "You – while it worked"), and
+  the answer's outcome (`SteerOutcome`) says what became of it:
+  - `injected`: it went into the running turn, and the bubble stays.
+  - `started`: it went as a new turn (`_plasmallm/turn started` follows), so it's an
+    ordinary message.
+  - `waiting`: PlasmaLLM sends it at the turn's end, to every device including this
+    one. The bubble turns grey (`waiting`) until then, and is dropped when that turn
+    starts (`Link.remoteStarts`), since the prompt comes back as a turn from elsewhere.
+    If it's still there `WAITING_GRACE_MS` after the turn ends, it was taken off on
+    the computer, so it goes back into the box (`AgentEvent.PromptFailed.unsent`).
+  - `promptRequired`: no turn was running any more. After the turn's end (up to
+    `WAITING_GRACE_MS`) it goes as `session/prompt`, or is steered once more if a new
+    turn started meanwhile.
+  - An error, a closed connection or a switch to another chat puts it back in the
+    box with a note.
+
+  Steered chunks from PlasmaLLM (`_meta.plasmallm.steered`, live and in the
+  history) are shown the same way (`UserMessageChunk.steered`). Without PlasmaLLM,
+  Claude's adapter is called directly when its `initialize` says
+  `_meta.steering.supported` (`AgentCapabilities.steering`), with
+  `_meta.steering.idleBehavior: "promptRequired"`, so it answers `injected` or
+  `promptRequired`. A 🛑 typed during a turn goes to `halt()` (Stop, then the
+  hold message) when the chat may use the tablet. An older PlasmaLLM, or (without
+  PlasmaLLM) an agent that doesn't offer steering, keeps Send hidden while it works. Tests: `SteeringTest`.
 - `_plasmallm/state` naming another chat → load it (states with an empty
   `sessionId` are ignored). `_plasmallm/turn` started/ended → `ChatState.remoteTurn`
   and `busy` for turns sent elsewhere, plus the background notification.

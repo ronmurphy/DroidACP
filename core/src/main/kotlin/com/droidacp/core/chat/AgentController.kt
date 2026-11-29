@@ -17,6 +17,7 @@ import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.acp.PlasmaTab
 import com.droidacp.core.acp.SessionSetup
 import com.droidacp.core.acp.SessionUpdate
+import com.droidacp.core.acp.SteerOutcome
 import com.droidacp.core.acp.TodoList
 import com.droidacp.core.acp.Transport
 import com.droidacp.core.acp.TransportListener
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.ConcurrentHashMap
@@ -111,6 +113,8 @@ class AgentController(
     private val reconnectDelaysMs: List<Long> = RECONNECT_DELAYS_MS,
     /** Another tab's progress line goes from the tablet's notification after this long without a new one. */
     private val progressTimeoutMs: Long = PROGRESS_TIMEOUT_MS,
+    /** How long after a turn's end a message PlasmaLLM kept for it may take to come as a prompt. */
+    private val waitingGraceMs: Long = WAITING_GRACE_MS,
     private val transports: TransportFactory,
 ) {
     private val _state = MutableStateFlow(ChatState())
@@ -707,15 +711,17 @@ class AgentController(
      * tablet on hold, from any device. PlasmaLLM takes no message during a turn, so the turn is
      * stopped first and a 🛑 message goes as soon as it has ended; the DroidACP that offers the
      * tablet holds on it (D21), and the agent reads why it was stopped. On that device the hold
-     * is set here at once as well, before anything else happens.
+     * is set here at once as well, before anything else happens. [message]: the 🛑 message,
+     * the user's own when typed in the box ([sendPrompt]).
      */
-    fun halt() {
+    fun halt(message: String = HALT_MESSAGE) {
         val l = link ?: return
         val s = _state.value
         if (!s.canHalt) return
         // Before the turn is cancelled, so its running calls end refused, as on hold.
-        l.holdIfAsked(HALT_MESSAGE)
-        _state.update { Transcript.addNote(it, "🛑 Stopping the agent, then sending 🛑 to put the tablet on hold.").copy(halting = true) }
+        l.holdIfAsked(message)
+        val sending = if (message == HALT_MESSAGE) "🛑" else "your message"
+        _state.update { Transcript.addNote(it, "🛑 Stopping the agent, then sending $sending to put the tablet on hold.").copy(halting = true) }
         cancelTurn()
         l.scope.launch {
             var sent = false
@@ -724,7 +730,7 @@ class AgentController(
                 while (!sent) {
                     _state.first { !it.busy && it.canChat }
                     if (l !== link) return@launch
-                    sent = sendPrompt(HALT_MESSAGE)
+                    sent = sendPrompt(message)
                 }
             } finally {
                 _state.update {
@@ -769,13 +775,27 @@ class AgentController(
     // Prompt turns
     // ------------------------------------------------------------------
 
-    /** Send a message. Returns false if we can't right now (not connected, or a turn is running). */
+    /**
+     * Send a message. While the agent works it goes into the running turn, where the other end
+     * takes that ([ChatState.canSteer]); a 🛑 then stops the turn first, as the 🛑 button does.
+     * Returns false if we can't right now (not connected, or a turn is running that can't take it).
+     */
     fun sendPrompt(text: String, images: List<ImageAttachment> = emptyList()): Boolean {
         val l = link ?: return false
         val s = _state.value
         val sessionId = s.sessionId ?: return false
-        if (!s.canChat || s.busy) return false
+        if (!s.canChat) return false
         if (text.isBlank() && images.isEmpty()) return false
+        if (s.busy) {
+            if (!s.canSteer) return false
+            // 🛑 typed while the agent works: what the 🛑 button does, with the user's own words.
+            if (s.canHalt && images.isEmpty() && TabletRelay.isHoldMessage(text)) {
+                halt(text)
+                return true
+            }
+            steer(l, sessionId, text, images)
+            return true
+        }
         startPrompt(l, sessionId, text, images)
         return true
     }
@@ -801,12 +821,105 @@ class AgentController(
         }
     }
 
-    private fun startPrompt(l: Link, sessionId: String, text: String, images: List<ImageAttachment>) {
-        val blocks = buildList {
-            images.forEach { add(AcpClient.imageBlock(it.mimeType, it.base64)) }
-            if (text.isNotBlank()) add(AcpClient.textBlock(text))
+    private fun promptBlocks(text: String, images: List<ImageAttachment>) = buildList {
+        images.forEach { add(AcpClient.imageBlock(it.mimeType, it.base64)) }
+        if (text.isNotBlank()) add(AcpClient.textBlock(text))
+    }
+
+    private fun shownImages(images: List<ImageAttachment>) = images.map { ContentBlock.Image(it.mimeType, it.base64, null) }
+
+    /**
+     * A message while the agent works (protocol 23, or an agent that takes steering itself). It
+     * shows at once as sent during the turn; the answer says where it went:
+     * - into the turn: as it shows;
+     * - waiting (PlasmaLLM keeps it for the turn's end): marked so. The prompt it then goes as,
+     *   to every device, replaces it ([Link.onHostTurn]); if none comes, the user dropped it on
+     *   the computer, and it goes back into the message box;
+     * - started (the turn had just ended): an ordinary message, of the turn that follows;
+     * - promptRequired (no turn ran any more): sent again as an ordinary message.
+     */
+    private fun steer(l: Link, sessionId: String, text: String, images: List<ImageAttachment>, again: Boolean = true) {
+        val blocks = promptBlocks(text, images)
+        var key = 0L
+        _state.update {
+            key = it.nextKey
+            Transcript.addUser(it, text, shownImages(images), steered = true)
         }
-        val shown = images.map { ContentBlock.Image(it.mimeType, it.base64, null) }
+        // As for any message a person sends: "let the tablet go on", and the tablet may go on
+        // after a Stop. (A 🛑 went to halt() instead, when this chat may use a tablet.)
+        l.holdIfAsked(text)
+        l.releaseIfAsked(text, elsewhere = false)
+        l.userTurn()
+
+        fun here(change: (ChatState) -> ChatState) = _state.update { if (it.sessionId == sessionId) change(it) else it }
+
+        fun notSent(why: String, severity: ChatItem.Severity = ChatItem.Severity.Warning) {
+            here { Transcript.addNote(Transcript.removeItem(it, key), "Your message wasn't sent: $why", severity) }
+            if (l === link && text.isNotBlank()) _events.tryEmit(AgentEvent.PromptFailed(_state.value.agentName, "Your message wasn't sent: $why", unsent = text))
+        }
+
+        l.scope.launch {
+            val startsBefore = l.remoteStarts
+            val outcome = try {
+                l.client.steer(sessionId, blocks, direct = !l.plasma)
+            } catch (e: RpcException) {
+                val refused = if (l.plasma) PlasmaLlm.refusedPrompt(e.plasmaReason) else null
+                notSent(refused ?: "${e.message}", if (refused != null) ChatItem.Severity.Warning else ChatItem.Severity.Error)
+                return@launch
+            } catch (e: ConnectionClosedException) {
+                // The close handler reports the connection; the message is back in the box.
+                notSent("the connection closed first.")
+                return@launch
+            }
+            when (outcome) {
+                SteerOutcome.Injected -> {}
+                SteerOutcome.Started -> here { s -> Transcript.changeUser(s, key) { it.copy(steered = false) } }
+                SteerOutcome.PromptRequired -> {
+                    here { Transcript.removeItem(it, key) }
+                    // No turn runs there any more: its end is on its way here, if it hasn't come yet.
+                    withTimeoutOrNull(waitingGraceMs) { _state.first { !it.busy || it.sessionId != sessionId } }
+                    val s = _state.value
+                    when {
+                        l !== link -> {}
+                        s.sessionId != sessionId -> notSent("the computer had switched to another chat.")
+                        !s.busy && s.canChat -> startPrompt(l, sessionId, text, images)
+                        // Another turn began meanwhile (from the computer, say): into that one, once.
+                        again && s.canSteer -> steer(l, sessionId, text, images, again = false)
+                        else -> notSent("the agent's turn ended as it was sent. Send it again.")
+                    }
+                }
+                SteerOutcome.Waiting -> {
+                    // Gone already, in a turn that started as the answer came: that turn's prompt shows it.
+                    if (l.remoteStarts != startsBefore) {
+                        here { Transcript.removeItem(it, key) }
+                    } else {
+                        here { s -> Transcript.changeUser(s, key) { it.copy(steered = false, waiting = true) } }
+                        waitForItsTurn(l, sessionId, key, text)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A message PlasmaLLM keeps for the turn's end: when the turn is over, the prompt it goes as
+     * replaces it, in a turn from elsewhere ([Link.onHostTurn] drops the waiting bubbles as that
+     * turn starts). If none starts soon after, the user took it off on the computer.
+     */
+    private suspend fun waitForItsTurn(l: Link, sessionId: String, key: Long, text: String) {
+        fun stillWaiting(s: ChatState) = s.sessionId == sessionId && s.items.any { it.key == key }
+        _state.first { !stillWaiting(it) || !it.busy }
+        if (!stillWaiting(_state.value)) return
+        withTimeoutOrNull(waitingGraceMs) { _state.first { !stillWaiting(it) || it.busy } }
+        if (l !== link || !stillWaiting(_state.value)) return
+        val why = "it was taken off on the computer before the agent's turn ended."
+        _state.update { if (stillWaiting(it)) Transcript.addNote(Transcript.removeItem(it, key), "Your message wasn't sent: $why", ChatItem.Severity.Warning) else it }
+        if (text.isNotBlank()) _events.tryEmit(AgentEvent.PromptFailed(_state.value.agentName, "Your message wasn't sent: $why", unsent = text))
+    }
+
+    private fun startPrompt(l: Link, sessionId: String, text: String, images: List<ImageAttachment>) {
+        val blocks = promptBlocks(text, images)
+        val shown = shownImages(images)
         _state.update { Transcript.addUser(it, text, shown).copy(busy = true, remoteTurn = false, cancelling = false, approvalElsewhere = emptySet(), toolProgress = emptyMap()) }
         l.ownTurn = sessionId
         // 🛑 typed here holds the tablet before the turn could let it go on.
@@ -1037,6 +1150,10 @@ class AgentController(
         /** The first item key of the remote turn running, to tell whether it showed anything but notes. */
         @Volatile
         private var remoteTurnFrom = 0L
+
+        /** How many turns from elsewhere have started: a message PlasmaLLM kept may have gone in one already. */
+        @Volatile
+        var remoteStarts = 0
 
         /** Following the computer's chat failed this many times in a row; we stop trying after a few. */
         private var followFailures = 0
@@ -1583,7 +1700,8 @@ class AgentController(
             if (update is SessionUpdate.UserMessageChunk && !_state.value.replaying) {
                 (update.content as? ContentBlock.Text)?.text?.let {
                     holdIfAsked(it)
-                    if (turnByUser) releaseIfAsked(it, elsewhere = true)
+                    // A message sent while the agent worked (protocol 23) is always a person's.
+                    if (turnByUser || update.steered) releaseIfAsked(it, elsewhere = true)
                 }
             }
             _state.update { s ->
@@ -1719,8 +1837,13 @@ class AgentController(
             if (turn.started) {
                 // Our own prompt: sendPrompt already shows it as running.
                 if (ownTurn == turn.sessionId) return
+                remoteStarts++
                 remoteTurnFrom = s.nextKey
-                _state.update { it.copy(busy = true, remoteTurn = true, cancelling = false) }
+                // Messages PlasmaLLM kept for the last turn's end go as this one's prompt (protocol
+                // 23), to every device: the bubbles waiting here give way to it.
+                _state.update { st ->
+                    st.copy(busy = true, remoteTurn = true, cancelling = false, items = st.items.filterNot { it is ChatItem.User && it.waiting })
+                }
                 return
             }
             if (turn.stillRunning) {
@@ -1733,8 +1856,13 @@ class AgentController(
                 _state.update { it.copy(busy = false, remoteTurn = false, cancelling = false, approvalElsewhere = emptySet(), toolProgress = emptyMap()) }
                 return
             }
-            // Our own turn ends with the session/prompt answer instead.
-            if (!s.remoteTurn) return
+            // Our own turn ends with the session/prompt answer instead. It's over all the same, so a
+            // turn that starts next (messages kept for its end, protocol 23) is one from elsewhere,
+            // even if that answer hasn't been read yet.
+            if (!s.remoteTurn) {
+                if (ownTurn == turn.sessionId) ownTurn = null
+                return
+            }
             val reason = turn.stopReason ?: "end_turn"
             _state.update { st ->
                 val ended = st.copy(busy = false, remoteTurn = false, cancelling = false, approvalElsewhere = emptySet(), toolProgress = emptyMap())
@@ -1791,6 +1919,12 @@ class AgentController(
 
         /** What 🛑 in the message box sends once the turn has stopped: a hold, by D21's rule. */
         const val HALT_MESSAGE = "🛑"
+
+        /**
+         * PlasmaLLM sends the messages it kept for a turn's end as soon as it ends; this long
+         * after, one that hasn't come was taken off on the computer.
+         */
+        const val WAITING_GRACE_MS = 5_000L
 
         /** The waits before connecting again by itself, growing; the last one repeats. */
         /** PlasmaLLM sends progress at most once a second; this long without one, another tab's copy is over. */

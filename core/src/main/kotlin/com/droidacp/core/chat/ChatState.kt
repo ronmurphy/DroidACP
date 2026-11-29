@@ -36,6 +36,9 @@ sealed interface ChatItem {
      * [messageId]: set when the agent sends one (PlasmaLLM does, for prompts typed on the computer).
      * [remote]: typed outside PlasmaLLM, in the Claude app or claude.ai (Remote Control).
      * [agentNote]: PlasmaLLM delivering notes from another tab's agent; kept, but not shown.
+     * [steered]: sent while the agent worked, into its running turn (protocol 23), shown in
+     * purple, "You – while it worked". [waiting]: sent from here while the agent worked, kept by
+     * PlasmaLLM until the turn ends; the prompt it then goes as replaces it.
      */
     data class User(
         override val key: Long,
@@ -44,6 +47,8 @@ sealed interface ChatItem {
         val messageId: String? = null,
         val remote: Boolean = false,
         val agentNote: Boolean = false,
+        val steered: Boolean = false,
+        val waiting: Boolean = false,
     ) : ChatItem
 
     data class Agent(
@@ -262,6 +267,17 @@ data class ChatState(
      * chat whose agent may use a tablet, on any device, with TabDesk or without.
      */
     val canHalt: Boolean get() = busy && !halting && canChat && plasmaLlm != null && plasmaLlm.tabletTools != false
+
+    /**
+     * A message can go to the agent while it works (protocol 23): PlasmaLLM from 23 takes one
+     * for any agent (into the turn, or kept for its end), and an agent reached directly when it
+     * says it takes steering (Claude's adapter). Others (DroidACP's own agents) wait as before.
+     */
+    val takesMessagesWhileBusy: Boolean
+        get() = if (plasmaLlm != null) plasmaLlm.protocol >= PlasmaLlm.STEERING else capabilities.steering
+
+    /** Send works during this turn: a message goes into it (Stop is a button of its own then). */
+    val canSteer: Boolean get() = busy && !cancelling && !halting && canChat && takesMessagesWhileBusy
 
     /**
      * "Let the tablet go on…" is offered in the menu (plan D23): a PlasmaLLM chat whose agent

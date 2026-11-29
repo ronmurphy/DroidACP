@@ -29,7 +29,7 @@ object Transcript {
             if (state.busy && !state.remoteTurn && !state.replaying && state.plasmaLlm == null) {
                 state
             } else {
-                appendUser(state, update.content, update.messageId, update.remote)
+                appendUser(state, update.content, update.messageId, update.remote, update.steered)
             }
         is SessionUpdate.ToolCallStarted -> upsertTool(state, update.call.id) { existing ->
             existing?.let { mergeFull(it, update.call) } ?: update.call
@@ -66,8 +66,20 @@ object Transcript {
         return upsertTool(state, patch.id) { existing -> existing?.apply(patch) ?: patch.toToolCall() }
     }
 
-    fun addUser(state: ChatState, text: String, attachments: List<ContentBlock> = emptyList()): ChatState =
-        state.copy(items = state.items + ChatItem.User(state.nextKey, text, attachments), nextKey = state.nextKey + 1)
+    /** [steered]: sent while the agent works (protocol 23), shown as such. */
+    fun addUser(state: ChatState, text: String, attachments: List<ContentBlock> = emptyList(), steered: Boolean = false): ChatState =
+        state.copy(items = state.items + ChatItem.User(state.nextKey, text, attachments, steered = steered), nextKey = state.nextKey + 1)
+
+    /** [key]'s message, changed by [change]; the state as it is if that message isn't there (any more). */
+    fun changeUser(state: ChatState, key: Long, change: (ChatItem.User) -> ChatItem.User): ChatState {
+        val index = state.items.indexOfFirst { it.key == key }
+        val item = state.items.getOrNull(index) as? ChatItem.User ?: return state
+        return state.copy(items = state.items.toMutableList().also { it[index] = change(item) })
+    }
+
+    /** [state] without the message [key]. */
+    fun removeItem(state: ChatState, key: Long): ChatState =
+        if (state.items.none { it.key == key }) state else state.copy(items = state.items.filterNot { it.key == key })
 
     fun addNote(state: ChatState, text: String, severity: ChatItem.Severity = ChatItem.Severity.Info): ChatState =
         state.copy(items = state.items + ChatItem.Note(state.nextKey, text, severity), nextKey = state.nextKey + 1)
@@ -154,17 +166,18 @@ object Transcript {
         return state.copy(items = state.items + ChatItem.Thought(state.nextKey, messageId, text), nextKey = state.nextKey + 1)
     }
 
-    private fun appendUser(state: ChatState, content: ContentBlock, messageId: String?, remote: Boolean): ChatState {
+    private fun appendUser(state: ChatState, content: ContentBlock, messageId: String?, remote: Boolean, steered: Boolean): ChatState {
         val last = state.items.lastOrNull()
         // Stricter than agent chunks: two prompts in a row (one sent here, one typed on
-        // the computer) must stay two bubbles, so the ids have to match exactly.
-        if (last is ChatItem.User && last.messageId == messageId) {
+        // the computer) must stay two bubbles, so the ids have to match exactly. A message
+        // waiting here for the turn's end is never one the agent sends.
+        if (last is ChatItem.User && !last.waiting && last.messageId == messageId) {
             val updated = when (content) {
                 is ContentBlock.Text -> last.copy(text = last.text + content.text)
                 else -> last.copy(attachments = last.attachments + content)
             }
             // One marked chunk marks the whole message.
-            return state.copy(items = state.items.dropLast(1) + updated.copy(remote = last.remote || remote))
+            return state.copy(items = state.items.dropLast(1) + updated.copy(remote = last.remote || remote, steered = last.steered || steered))
         }
         val item = when (content) {
             is ContentBlock.Text -> ChatItem.User(
@@ -173,8 +186,9 @@ object Transcript {
                 messageId = messageId,
                 remote = remote,
                 agentNote = state.plasmaLlm != null && PlasmaLlm.isAgentNote(content.text),
+                steered = steered,
             )
-            else -> ChatItem.User(state.nextKey, "", listOf(content), messageId, remote)
+            else -> ChatItem.User(state.nextKey, "", listOf(content), messageId, remote, steered = steered)
         }
         return state.copy(items = state.items + item, nextKey = state.nextKey + 1)
     }
