@@ -23,10 +23,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.droidacp.core.acp.ConfigOption
 import com.droidacp.tablet.TabDeskLink
 import com.droidacp.core.acp.OpenElsewhereChoice
+import com.droidacp.core.chat.AgentEvent
 import com.droidacp.core.chat.ChatBookmark
 import com.droidacp.core.acp.PlasmaAgent
 import com.droidacp.core.chat.ConnectionStatus
@@ -84,6 +88,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIntent(intent)
         maybeAskForNotifications()
+        // A message that wasn't sent goes back into the box while DroidACP is on screen (in the
+        // background, its notification brings it back instead).
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                app.controller.events.collect { event ->
+                    if (event is AgentEvent.PromptFailed && event.unsent != null) draft.value = event.unsent
+                }
+            }
+        }
 
         setContent {
             DroidAcpTheme {

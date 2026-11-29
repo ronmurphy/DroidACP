@@ -121,7 +121,8 @@ fun Composer(
         }
     }
 
-    val canSend = state.canChat && !state.busy && (field.text.isNotBlank() || attachments.isNotEmpty())
+    // While the agent works, only where a message can go into its turn (protocol 23).
+    val canSend = state.canChat && (!state.busy || state.canSteer) && (field.text.isNotBlank() || attachments.isNotEmpty())
     val send = {
         if (canSend && actions.send(field.text.trim())) {
             field = TextFieldValue("")
@@ -301,7 +302,10 @@ private fun MessageBox(
                                 .semantics { contentDescription = "Stop the agent's reply" },
                         )
                     }
-                } else {
+                }
+                // Send while the agent works too, where the message can go into its turn: Stop
+                // is then a button of its own, beside it.
+                if (!state.busy || state.takesMessagesWhileBusy) {
                     FilledIconButton(
                         onClick = onSend,
                         enabled = canSend,

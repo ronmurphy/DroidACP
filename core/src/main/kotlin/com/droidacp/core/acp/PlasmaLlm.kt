@@ -43,9 +43,10 @@ object PlasmaLlm {
      * holiday accessories; 21, PlasmaLLM's own "Always allow … in this chat" option in a
      * permission request (shown like any other) and agents like Antigravity, whose tools are
      * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]); 22, a shorter
-     * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]).
+     * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]);
+     * 23, a message while the agent works ([STEERING]).
      */
-    const val PROTOCOL = 22
+    const val PROTOCOL = 23
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -99,6 +100,14 @@ object PlasmaLlm {
      */
     const val HISTORY = 22
     const val HISTORY_METHOD = "_plasmallm/history"
+
+    /**
+     * A message while the agent works (protocol 23): `_session/steering` `{sessionId, prompt}`,
+     * ACP's own, sent while the chat's turn runs, answers a [SteerOutcome]. Such a message shows
+     * on every screen but the sender's, its `user_message_chunk`s marked `steered`, live and in
+     * the history; one that waited for the turn's end goes as an ordinary prompt, unmarked.
+     */
+    const val STEERING = 23
 
     /** How many messages a chat opens with unless the user chose otherwise. */
     const val DEFAULT_HISTORY = 50

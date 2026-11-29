@@ -105,7 +105,8 @@ class AcpClient(
         return InitializeResult(
             protocolVersion = result.long("protocolVersion") ?: 0,
             agent = Implementation.parse(result.obj("agentInfo")),
-            capabilities = AgentCapabilities.parse(result.obj("agentCapabilities")),
+            capabilities = AgentCapabilities.parse(result.obj("agentCapabilities"))
+                .copy(steering = result.obj("_meta")?.obj("steering")?.bool("supported") == true),
             authMethods = result.objects("authMethods").mapNotNull { AuthMethod.parse(it) },
             plasmaLlm = PlasmaHello.parse(result.obj("_meta")),
         )
@@ -231,6 +232,23 @@ class AcpClient(
         return PromptResult(result?.str("stopReason") ?: "end_turn", result?.obj("_meta"))
     }
 
+    /**
+     * A message while the agent works (ACP's steering, `_session/steering`; PlasmaLLM's protocol
+     * 23): into the running turn, if it can take one. [direct]: to an agent itself, not through
+     * PlasmaLLM, which is asked to say `promptRequired` rather than start a turn of its own when
+     * none is running, as PlasmaLLM asks Claude's adapter, so the message goes as an ordinary
+     * prompt, with its answer, as any other here.
+     */
+    suspend fun steer(sessionId: String, blocks: List<JsonObject>, direct: Boolean): SteerOutcome {
+        val params = buildJsonObject {
+            put("sessionId", sessionId)
+            put("prompt", JsonArray(blocks))
+            if (direct) putJsonObject("_meta") { putJsonObject("steering") { put("idleBehavior", "promptRequired") } }
+        }
+        val result = rpc.request(STEERING_METHOD, params) as? JsonObject
+        return SteerOutcome.parse(result?.str("outcome"))
+    }
+
     /** Ask the agent to stop the current turn. It answers the pending prompt with `cancelled`. */
     fun cancel(sessionId: String) {
         rpc.notify("session/cancel", buildJsonObject { put("sessionId", sessionId) })
@@ -327,6 +345,9 @@ class AcpClient(
 
     companion object {
         const val PROTOCOL_VERSION = 1
+
+        /** ACP's steering extension: a message into the running turn. */
+        const val STEERING_METHOD = "_session/steering"
 
         /** JSON for a text content block, for building prompts. */
         fun textBlock(text: String): JsonObject = buildJsonObject {

@@ -806,11 +806,18 @@ class PlasmaLlmTest {
     )
 }
 
-private fun userChunk(text: String, messageId: String, remote: Boolean = false) = buildJsonObject {
+private fun userChunk(text: String, messageId: String, remote: Boolean = false, steered: Boolean = false) = buildJsonObject {
     put("sessionUpdate", "user_message_chunk")
     put("messageId", messageId)
     putJsonObject("content") { put("type", "text"); put("text", text) }
-    if (remote) putJsonObject("_meta") { putJsonObject("plasmallm") { put("remote", true) } }
+    if (remote || steered) {
+        putJsonObject("_meta") {
+            putJsonObject("plasmallm") {
+                if (remote) put("remote", true)
+                if (steered) put("steered", true)
+            }
+        }
+    }
 }
 
 private fun userImage(messageId: String, remote: Boolean) = buildJsonObject {
@@ -875,6 +882,21 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
     /** The companion protocol this PlasmaLLM speaks; from 2 it takes a tablet. */
     @Volatile
     var protocol = 1
+
+    /** `_session/steering`'s answer (protocol 23): its outcome, or this error. */
+    @Volatile
+    var steerOutcome = "injected"
+
+    @Volatile
+    var steerError: RpcError? = null
+
+    /** Run as each `_session/steering` is answered, after the answer (to send what follows it). */
+    @Volatile
+    var afterSteer: (JsonObject) -> Unit = {}
+
+    /** As Claude's adapter reached directly (with [isPlasma] false): it takes steering. */
+    @Volatile
+    var steeringSupported = false
 
     /** The laptop's "Let the agent use a connected tablet" (protocol 2). */
     @Volatile
@@ -1005,6 +1027,7 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
                         if (isPlasma && takesTablet) putJsonObject("mcpCapabilities") { put("acp", true) }
                     }
                     put("authMethods", buildJsonArray {})
+                    if (!isPlasma && steeringSupported) putJsonObject("_meta") { putJsonObject("steering") { put("supported", true) } }
                     if (isPlasma) {
                         putJsonObject("_meta") {
                             putJsonObject("plasmallm") {
@@ -1098,6 +1121,11 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
                 } else {
                     reply(id, buildJsonObject { put("stopReason", "end_turn") })
                 }
+            }
+            "_session/steering" -> {
+                val e = steerError
+                if (e != null) error(id, e) else reply(id, buildJsonObject { put("outcome", steerOutcome) })
+                afterSteer(params)
             }
             else -> reply(id, JsonObject(emptyMap()))
         }

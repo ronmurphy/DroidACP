@@ -38,6 +38,12 @@ data class AgentCapabilities(
     val embeddedContext: Boolean = false,
     /** It takes MCP servers that the client provides over ACP (`mcpCapabilities.acp`): PlasmaLLM, for a tablet. */
     val mcpOverAcp: Boolean = false,
+    /**
+     * It takes a message into a running turn, `_session/steering` (ACP's steering extension):
+     * Claude's adapter says so with `_meta.steering.supported` in its `initialize` answer,
+     * outside `agentCapabilities`, so [AcpClient.initialize] sets this, not [parse].
+     */
+    val steering: Boolean = false,
 ) {
     companion object {
         fun parse(o: JsonObject?): AgentCapabilities {
@@ -147,6 +153,36 @@ sealed interface ConfigOption {
 /** Everything the agent tells us when a session is created, loaded or resumed. */
 /** How a `session/prompt` ended: its stop reason, and the result's `_meta` (PlasmaLLM's `stillRunning`). */
 data class PromptResult(val stopReason: String, val meta: JsonObject?)
+
+/** What happened to a message sent while the agent worked (`_session/steering`'s `outcome`). */
+enum class SteerOutcome {
+    /** It went into the running turn; the agent reads it before its next step. */
+    Injected,
+
+    /**
+     * PlasmaLLM keeps it until the turn ends (its agent can't take one during a turn), then sends
+     * it, with any others waiting, as the prompt of a turn from elsewhere, to every device; unless
+     * the user drops it on the computer first (protocol 23).
+     */
+    Waiting,
+
+    /** The turn ended on the way, so PlasmaLLM sent it as a new turn's prompt; `_plasmallm/turn` `started` follows. */
+    Started,
+
+    /** No turn was running: it should go with `session/prompt` instead. */
+    PromptRequired,
+    ;
+
+    companion object {
+        /** An outcome this doesn't know is taken as [Injected]: it was accepted, and nothing else is to be done. */
+        fun parse(outcome: String?): SteerOutcome = when (outcome) {
+            "waiting" -> Waiting
+            "started" -> Started
+            "promptRequired" -> PromptRequired
+            else -> Injected
+        }
+    }
+}
 
 data class SessionSetup(
     val sessionId: String,
@@ -312,9 +348,11 @@ private fun parsePlanEntries(o: JsonObject): List<PlanEntry> = o.objects("entrie
 sealed interface SessionUpdate {
     /**
      * [remote]: PlasmaLLM's `_meta.plasmallm.remote` (protocol 6), a message typed outside
-     * PlasmaLLM, in the Claude app or claude.ai over Remote Control.
+     * PlasmaLLM, in the Claude app or claude.ai over Remote Control. [steered]: its
+     * `_meta.plasmallm.steered` (protocol 23), a message the user sent while the agent worked,
+     * which went into the running turn.
      */
-    data class UserMessageChunk(val content: ContentBlock, val messageId: String?, val remote: Boolean = false) : SessionUpdate
+    data class UserMessageChunk(val content: ContentBlock, val messageId: String?, val remote: Boolean = false, val steered: Boolean = false) : SessionUpdate
     data class AgentMessageChunk(val content: ContentBlock, val messageId: String?) : SessionUpdate
     data class AgentThoughtChunk(val content: ContentBlock, val messageId: String?) : SessionUpdate
     data class ToolCallStarted(val call: ToolCall) : SessionUpdate
@@ -341,6 +379,7 @@ sealed interface SessionUpdate {
                 ContentBlock.parse(o.obj("content")),
                 o.str("messageId"),
                 remote = o.obj("_meta")?.obj("plasmallm")?.bool("remote") == true,
+                steered = o.obj("_meta")?.obj("plasmallm")?.bool("steered") == true,
             )
             "agent_message_chunk" -> AgentMessageChunk(ContentBlock.parse(o.obj("content")), o.str("messageId"))
             "agent_thought_chunk" -> AgentThoughtChunk(ContentBlock.parse(o.obj("content")), o.str("messageId"))

@@ -51,27 +51,52 @@ import com.droidacp.core.chat.ChatView
 @Composable
 fun UserBubble(item: ChatItem.User) {
     // A message typed in the Claude app or claude.ai (Remote Control): Claude's orange, as
-    // PlasmaLLM shows it, kept faint behind the text so it reads in light and dark themes.
+    // PlasmaLLM shows it; one sent while the agent worked, into its turn: purple, as there
+    // too. Both kept faint behind the text, so it reads in light and dark themes.
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
-    val container = if (item.remote) ClaudeOrange.copy(alpha = if (dark) 0.22f else 0.14f).compositeOver(scheme.surface) else scheme.primaryContainer
-    val content = if (item.remote) scheme.onSurface else scheme.onPrimaryContainer
+    val accent = when {
+        item.remote -> Accent(ClaudeOrange, ClaudeOrangeLight, ClaudeOrangeDeep, "You – remote message")
+        item.steered -> Accent(SteeredPurple, SteeredPurpleLight, SteeredPurpleDeep, "You – while it worked")
+        else -> null
+    }
+    val container = when {
+        accent != null -> accent.fill.copy(alpha = if (dark) 0.22f else 0.14f).compositeOver(scheme.surface)
+        // Kept on the computer until the agent's turn ends: not in the conversation yet.
+        item.waiting -> scheme.surfaceVariant
+        else -> scheme.primaryContainer
+    }
+    val content = when {
+        accent != null -> scheme.onSurface
+        item.waiting -> scheme.onSurfaceVariant
+        else -> scheme.onPrimaryContainer
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
         Surface(
             color = container,
             contentColor = content,
             shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp),
-            border = if (item.remote) BorderStroke(1.5.dp, ClaudeOrange) else null,
+            border = when {
+                accent != null -> BorderStroke(1.5.dp, accent.fill)
+                item.waiting -> BorderStroke(1.dp, scheme.outline)
+                else -> null
+            },
             modifier = Modifier.widthIn(max = 600.dp),
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (item.remote) {
+                if (accent != null) {
                     Text(
-                        "You – remote message",
+                        accent.heading,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         // Lighter in the dark theme and darker in the light one, for contrast on the fill.
-                        color = if (dark) ClaudeOrangeLight else ClaudeOrangeDeep,
+                        color = if (dark) accent.light else accent.deep,
+                    )
+                } else if (item.waiting) {
+                    Text(
+                        "Waiting – it goes when the agent's turn ends",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontStyle = FontStyle.Italic,
                     )
                 }
                 for (attachment in item.attachments) AttachmentView(attachment)
@@ -83,10 +108,18 @@ fun UserBubble(item: ChatItem.User) {
     }
 }
 
+/** A user message's colour and heading: [fill] behind it, its heading [light] in the dark theme, [deep] in the light one. */
+private class Accent(val fill: Color, val light: Color, val deep: Color, val heading: String)
+
 /** Claude's orange, PlasmaLLM's colour for remote messages. */
 private val ClaudeOrange = Color(0xFFD97757)
 private val ClaudeOrangeLight = Color(0xFFE8957A)
 private val ClaudeOrangeDeep = Color(0xFF9E4127)
+
+/** PlasmaLLM's purple for a message sent while the agent worked (protocol 23). */
+private val SteeredPurple = Color(0xFF9B59B6)
+private val SteeredPurpleLight = Color(0xFFC39BD3)
+private val SteeredPurpleDeep = Color(0xFF6C3483)
 
 @Composable
 fun AgentMessage(item: ChatItem.Agent) {
