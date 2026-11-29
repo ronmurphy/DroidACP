@@ -1,5 +1,6 @@
 package com.droidacp.core.people
 
+import com.droidacp.core.acp.PlasmaTab
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
 
@@ -48,47 +49,52 @@ data class StripPerson(
 fun ChatState.stripPeople(people: PixelPeople = PixelPeople.default): List<StripPerson> {
     val tabs = plasmaLlm?.tabs?.filter { it.sessionId.isNotEmpty() } ?: return emptyList()
     if (tabs.size < 2) return emptyList()
-    val ownAgent = agent?.name
-    return tabs.map { tab ->
-        val name = folderName(tab.cwd).ifEmpty { tab.title ?: "Agent" }
-        val agentName = tab.agentName ?: ownAgent
-        val colors = people.agentFor(agentName ?: tab.agentTitle)
-        val isThis = tab.sessionId == sessionId
-        StripPerson(
-            sessionId = tab.sessionId,
-            cwd = tab.cwd,
-            name = name,
-            agent = agentName?.let(::agentLabel) ?: tab.agentTitle,
-            chatTitle = tab.title,
-            look = people.defaultLook(tab.cwd.ifEmpty { tab.sessionId }, colors, name.firstOrNull()).let { default ->
-                tab.person?.let { p -> people.chosen(default, p.skin, p.hair, p.hairColor, p.accessories, p.letter, p.shirt, p.bottom, p.bottomColor) } ?: default
-            },
-            activity = when {
-                isThis -> activity
-                tab.activity != null -> Activity.known(tab.activity, tab.busy)
-                tab.busy -> Activity.WORKING
-                else -> Activity.IDLE
-            },
-            front = isThis,
-            detail = if (isThis) runningTool() else tab.detail,
-            tabId = tab.tabId,
-            onBreak = offersBreak && tab.onBreak,
-            busy = if (isThis) busy else tab.busy,
-        )
-    }
+    return tabs.map { tab -> stripPerson(tab, people) }
+}
+
+/**
+ * [tab]'s person, as the strip draws it: the chat on screen's pose from DroidACP's own view of
+ * it, the others' from PlasmaLLM's `activity` (protocol 9), else working or idle.
+ */
+internal fun ChatState.stripPerson(tab: PlasmaTab, people: PixelPeople): StripPerson {
+    val name = folderName(tab.cwd).ifEmpty { tab.title ?: "Agent" }
+    val agentName = tab.agentName ?: agent?.name
+    val colors = people.agentFor(agentName ?: tab.agentTitle)
+    val isThis = tab.sessionId == sessionId
+    return StripPerson(
+        sessionId = tab.sessionId,
+        cwd = tab.cwd,
+        name = name,
+        agent = agentName?.let(::agentLabel) ?: tab.agentTitle,
+        chatTitle = tab.title,
+        look = people.defaultLook(tab.cwd.ifEmpty { tab.sessionId }, colors, name.firstOrNull()).let { default ->
+            tab.person?.let { p -> people.chosen(default, p.skin, p.hair, p.hairColor, p.accessories, p.letter, p.shirt, p.bottom, p.bottomColor) } ?: default
+        },
+        activity = when {
+            isThis -> activity
+            tab.activity != null -> Activity.known(tab.activity, tab.busy)
+            tab.busy -> Activity.WORKING
+            else -> Activity.IDLE
+        },
+        front = isThis,
+        detail = if (isThis) runningTool() else tab.detail,
+        tabId = tab.tabId,
+        onBreak = offersBreak && tab.onBreak,
+        busy = if (isThis) busy else tab.busy,
+    )
 }
 
 // The title of the tool running in this chat, if one is, shortened as PlasmaLLM does (80).
-private fun ChatState.runningTool(): String? {
+internal fun ChatState.runningTool(): String? {
     val call = (items.lastOrNull() as? ChatItem.Tool)?.call ?: return null
     if (!busy || (call.status != "pending" && call.status != "in_progress")) return null
     return call.title.trim().lineSequence().firstOrNull()?.take(80)?.ifBlank { null }
 }
 
-private fun folderName(cwd: String): String = cwd.trimEnd('/').substringAfterLast('/')
+internal fun folderName(cwd: String): String = cwd.trimEnd('/').substringAfterLast('/')
 
 // "@agentclientprotocol/claude-agent-acp" → "Claude"; anything else as it is.
-private fun agentLabel(name: String): String {
+internal fun agentLabel(name: String): String {
     val n = name.lowercase()
     return listOf("claude", "gemini", "codex", "copilot", "qwen", "mistral", "deepseek", "opencode", "goose")
         .firstOrNull { it in n }?.replaceFirstChar { it.uppercase() } ?: name.substringAfterLast('/')

@@ -24,6 +24,7 @@ import com.droidacp.data.BookmarkStore
 import com.droidacp.data.FolderHistory
 import com.droidacp.data.ProfileStore
 import com.droidacp.data.ViewSettings
+import com.droidacp.people.PeopleService
 import com.droidacp.service.AgentService
 import com.droidacp.service.Notifications
 import com.droidacp.tablet.TabDeskLink
@@ -107,6 +108,8 @@ class DroidAcpApp : Application() {
         Notifications.createChannels(this)
         registerActivityLifecycleCallbacks(ForegroundTracker())
         watchController()
+        // TabDesk's desktop person (the people link) finds it whenever DroidACP runs.
+        PeopleService.keepUp(this)
     }
 
     /**

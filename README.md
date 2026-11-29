@@ -255,6 +255,25 @@ The calls follow the companion protocol's tablet extension (version 2 of it), an
 TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
 `core/.../tablet/TabletRelay.kt` and `app/.../tablet/TabDeskLink.kt`.
 
+### The open chat on TabDesk's desktop
+
+TabDesk can put a big Pixel Person on its desktop for the chat open in DroidACP: its
+look, its pose (the easel too), its name and what it's doing, moving in step with the
+person in DroidACP's strip. A tap opens DroidACP. With no chat open, or DroidACP not
+running, it shows an empty room. This works for every chat, not only ones that use the
+tablet, and needs no approval in TabDesk.
+
+- **The switch:** Session settings (the gear at the top of the chat) → *TabDesk's
+  desktop* → **Show the open chat on TabDesk's desktop**, on by default and shown only
+  where TabDesk is installed. Off, TabDesk's person says DroidACP isn't sharing its chat.
+- **Who can see it:** only TabDesk's own release build, checked by its package and the
+  certificate it's signed with. It sees only what DroidACP shows on its own screen, and
+  can't change anything.
+- TabDesk never starts DroidACP: the person shows while DroidACP is running.
+
+The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
+`app/.../people/PeopleService.kt` and `core/.../people/DesktopPerson.kt`.
+
 ## What it does
 
 - Streams the agent's replies, rendered as Markdown (code blocks with Copy, tables, lists). Web and email links open in their apps; a link to a file on the computer (a path or `file://`) says so instead, since the phone can't open it
@@ -295,7 +314,8 @@ TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
   the couch at the strip's end, so a full strip stays tidy, while its agent goes on working.
   Tap the room to see who's in it, and tap one to bring it back. It comes back by itself when
   it needs your OK or its chat is opened, and the phone, the tablet and PlasmaLLM's window
-  all show the same room. See [docs/PIXEL-PEOPLE.md](docs/PIXEL-PEOPLE.md)
+  all show the same room. TabDesk can also show the open chat's person big on its desktop
+  ([above](#the-open-chat-on-tabdesks-desktop)). See [docs/PIXEL-PEOPLE.md](docs/PIXEL-PEOPLE.md)
 - **Pictures** in the chat (screenshots, the tablet's camera) open full screen with a tap:
   pinch or double-tap to zoom, drag to look around. *Save* puts one in Pictures/DroidACP (Android 10 and
   later), and *Share* offers it to other apps (Photos, Files, a message), as the agent sent it
@@ -345,6 +365,7 @@ without anything Android-specific:
 | `acp/PlasmaLlm.kt` | PlasmaLLM's companion protocol: addresses, the `initialize` declaration, `_plasmallm/...` notifications and error reasons |
 | `markdown/Markdown.kt`, `markdown/Links.kt`, `diff/LineDiff.kt` | Small Markdown parser, what a tapped link is (web, a file on the computer…), line-diff (longest common subsequence) |
 | `people/PixelPeople.kt`, `people/Activity.kt`, `people/Strip.kt` | The Pixel People: reading, drawing and animating `resources/.../people/sprites.txt`, what an agent is doing and its pose, the strip's people |
+| `people/DesktopPerson.kt` | The open chat's person as JSON, for TabDesk's desktop (the people link) |
 
 **`core/.../agent/`: the built-in agent (also plain Kotlin)**
 
@@ -379,6 +400,7 @@ real agent with a scripted fake model, and the SDK adapter against a local fake 
 | `ui/*.kt` | Jetpack Compose screens (chat, composer, tool cards, dialogs, profiles, log) |
 | `service/AgentService.kt` | Foreground service that keeps the connection alive in the background |
 | `service/ReplyReceiver.kt` | The Reply box in "agent finished" notifications: sends the answer to the chat the notification came from |
+| `people/PeopleService.kt` | The people link: TabDesk's desktop watches the open chat's Pixel Person (only TabDesk's release build may) |
 | `widget/AgentWidget.kt` | Home-screen widget (RemoteViews + `res/layout/widget_agent.xml`) |
 | `widget/AgentWidgetService.kt` | The widget's chat list (rows from `core/.../chat/ChatDigest.kt`) |
 | `widget/WidgetActions.kt` | The widget's Stop, Allow and Deny buttons |

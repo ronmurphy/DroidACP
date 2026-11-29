@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * A device that had agents before the choice existed keeps the developer view it always
  * had; a new one starts with the standard view. [hadAgents] is asked only that first time.
- * And how much of a chat's history opens with it ([historyLimit]).
+ * And how much of a chat's history opens with it ([historyLimit]), and whether TabDesk's
+ * desktop may show the open chat's Pixel Person ([showOnTabDesk]).
  */
 class ViewSettings(context: Context, hadAgents: () -> Boolean) {
     private val prefs = context.getSharedPreferences("view", Context.MODE_PRIVATE)
@@ -45,9 +46,23 @@ class ViewSettings(context: Context, hadAgents: () -> Boolean) {
         prefs.edit().putInt(KEY_HISTORY, limit ?: ENTIRE).apply()
     }
 
+    private val _showOnTabDesk = MutableStateFlow(prefs.getBoolean(KEY_TABDESK, true))
+
+    /**
+     * "Show the open chat on TabDesk's desktop": TabDesk's Pixel Person item gets the open
+     * chat's look and what it's doing (the people link). On unless switched off.
+     */
+    val showOnTabDesk: StateFlow<Boolean> = _showOnTabDesk.asStateFlow()
+
+    fun setShowOnTabDesk(on: Boolean) {
+        _showOnTabDesk.value = on
+        prefs.edit().putBoolean(KEY_TABDESK, on).apply()
+    }
+
     companion object {
         private const val KEY_DEVELOPER = "developer"
         private const val KEY_HISTORY = "history"
+        private const val KEY_TABDESK = "show_on_tabdesk"
         private const val ENTIRE = 0
 
         /** The choices in Session settings, the default among them. */

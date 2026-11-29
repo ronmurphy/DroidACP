@@ -152,6 +152,9 @@ interface ChatActions {
     /** How many messages a chat opens with from PlasmaLLM (protocol 22); null: the entire conversation. */
     fun setHistoryLimit(limit: Int?)
 
+    /** "Show the open chat on TabDesk's desktop" (the people link). */
+    fun setShowOnTabDesk(on: Boolean)
+
     /** The open chat's earlier messages, above what's shown (protocol 22). */
     fun loadEarlier()
 
@@ -186,6 +189,8 @@ fun ChatScreen(
     developer: Boolean = true,
     /** How many messages a chat opens with (null: all), for Session settings. */
     historyLimit: Int? = PlasmaLlm.DEFAULT_HISTORY,
+    /** "Show the open chat on TabDesk's desktop", for Session settings; null: TabDesk isn't installed. */
+    showOnTabDesk: Boolean? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmRelease by remember { mutableStateOf(false) }
@@ -377,7 +382,7 @@ fun ChatScreen(
         val tool = state.items.lastOrNull { it is ChatItem.Tool && it.call.id == permission.toolCallId } as? ChatItem.Tool
         PermissionDialog(permission, tool?.call, onAnswer = { optionId -> actions.answerPermission(permission.requestId, optionId) })
     }
-    if (settingsOpen) SessionSettingsSheet(state, actions, developer, historyLimit, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
+    if (settingsOpen) SessionSettingsSheet(state, actions, developer, historyLimit, showOnTabDesk, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
     if (state.todo != null) TodoSheet(state, actions, onDismiss = actions::closeTodo)
     if (chatsOpen) ChatsSheet(state, chats, actions, onSwitch = { id, go -> switchChat(id, go) }, onDismiss = { chatsOpen = false })
     // Under the stop question: answering it ("Keep working") brings this one back.

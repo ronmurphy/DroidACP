@@ -114,6 +114,8 @@ fun SessionSettingsSheet(
     developer: Boolean,
     /** How many messages a chat opens with from PlasmaLLM; null: the entire conversation. */
     historyLimit: Int?,
+    /** "Show the open chat on TabDesk's desktop"; null: TabDesk isn't installed, so it isn't shown. */
+    showOnTabDesk: Boolean?,
     /** Opened from the context bar: scrolled to "Context", near the end. */
     atContext: Boolean = false,
     onDismiss: () -> Unit,
@@ -159,6 +161,21 @@ fun SessionSettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            if (showOnTabDesk != null) {
+                SectionTitle("TabDesk's desktop")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Show the open chat on TabDesk's desktop", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "TabDesk's Pixel Person shows the chat open here: its look, what it's doing and the tool it's using.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = showOnTabDesk, onCheckedChange = { actions.setShowOnTabDesk(it) })
+                }
+                Text("For every agent on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             if (state.modes.isNotEmpty() && !state.hasModeConfigOption) {

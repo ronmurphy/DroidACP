@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -83,6 +84,20 @@
             android:name=".service.AgentService"
             android:exported="false"
             android:foregroundServiceType="dataSync|remoteMessaging" />
+
+        <!--
+            The people link: TabDesk's desktop shows a Pixel Person for the chat open here
+            (TabDesk's docs/people-link.md). Exported, but PeopleService lets in only TabDesk's
+            own release build, checked from Android in watch().
+        -->
+        <service
+            android:name=".people.PeopleService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="com.droidacp.action.PEOPLE" />
+            </intent-filter>
+        </service>
 
         <!-- Only the system can send BOOT_COMPLETED, so exporting it lets nothing else in. -->
         <receiver

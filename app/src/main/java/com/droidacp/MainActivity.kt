@@ -190,6 +190,8 @@ class MainActivity : ComponentActivity() {
         val bookmarks by app.bookmarks.all.collectAsStateWithLifecycle()
         val developer by app.view.developer.collectAsStateWithLifecycle()
         val historyLimit by app.view.historyLimit.collectAsStateWithLifecycle()
+        val showOnTabDesk by app.view.showOnTabDesk.collectAsStateWithLifecycle()
+        val tabDeskInstalled = remember { TabDeskLink.isInstalled(this@MainActivity) }
 
         val startOnChat = state.status == ConnectionStatus.Connecting || state.status == ConnectionStatus.Connected
         var screen by rememberSaveable { mutableStateOf(if (startOnChat) Screen.Chat else Screen.Profiles) }
@@ -305,6 +307,8 @@ class MainActivity : ComponentActivity() {
 
                 override fun setHistoryLimit(limit: Int?) = app.view.setHistoryLimit(limit)
 
+                override fun setShowOnTabDesk(on: Boolean) = app.view.setShowOnTabDesk(on)
+
                 override fun loadEarlier() = controller.loadEarlier()
 
                 override fun checkForUpdates() = app.updater.check()
@@ -412,6 +416,7 @@ class MainActivity : ComponentActivity() {
                     ),
                     developer = developer,
                     historyLimit = historyLimit,
+                    showOnTabDesk = showOnTabDesk.takeIf { tabDeskInstalled },
                 )
             }
 

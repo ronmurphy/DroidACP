@@ -66,7 +66,8 @@ android {
 
     buildFeatures {
         compose = true
-        // TabDesk's agent service (IAgentService.aidl, copied unchanged from TabDesk).
+        // TabDesk's agent service (IAgentService.aidl, copied unchanged from TabDesk), and the
+        // people link TabDesk's desktop watches (IPeopleService.aidl, the same in both apps).
         aidl = true
         buildConfig = true
     }
