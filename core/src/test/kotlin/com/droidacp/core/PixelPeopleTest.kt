@@ -6,6 +6,7 @@ import com.droidacp.core.acp.PlasmaHello
 import com.droidacp.core.acp.PlasmaPerson
 import com.droidacp.core.acp.PlasmaTab
 import com.droidacp.core.acp.ToolCall
+import com.droidacp.core.acp.ToolLocation
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.ConnectionStatus
@@ -146,6 +147,44 @@ class PixelPeopleTest {
         assertEquals("tool", Activity.known("juggling", busy = true))
         assertEquals("idle", Activity.known("juggling", busy = false))
         assertEquals("read", Activity.known("read", busy = true))
+    }
+
+    @Test
+    fun makingArtPaintsAtTheEasel() {
+        val idle = ChatState(status = ConnectionStatus.Connected, sessionId = "chat-a")
+        fun doing(call: ToolCall) = idle.copy(busy = true, items = listOf(ChatItem.Tool(1, call))).activity
+        fun running(title: String, kind: String, at: String? = null, input: String? = null) =
+            doing(ToolCall("t", title, kind, "in_progress", locations = listOfNotNull(at?.let { ToolLocation(it, null) }), rawInput = input))
+
+        // A picture written: found by the call's location, its arguments or its title.
+        assertEquals("art", running("Write", "edit", at = "/home/me/logo.SVG"))
+        assertEquals("art", running("apply_patch", "edit", input = """{"file_path":"/home/me/icon.webp"}"""))
+        assertEquals("art", running("Write /home/me/cat.png", "edit"))
+        // Pixel People drawn: their sprite file, or an agent designing its own look.
+        assertEquals("art", running("Edit `core/src/main/resources/com/droidacp/core/people/sprites.txt`", "edit"))
+        assertEquals("art", running("mcp__plasmallm__pixel_person", "other"))
+        assertEquals("art", running("Run mcp_plasmallm_pixel_person", "other"))
+        // A tool that makes pictures, however the agent writes its name.
+        for (title in listOf("generate_image", "Generate image", "image_gen", "ImageGeneration", "mcp__studio__text_to_image", "Run mcp_studio_create-image")) {
+            assertEquals("art", running(title, "other"), title)
+        }
+
+        // Not art: reading or looking at a picture, code about pictures, a command, clothes.
+        assertEquals("read", running("Read /home/me/cat.png", "read", at = "/home/me/cat.png"))
+        assertEquals("edit", running("Edit `image.py`", "edit"))
+        assertEquals("edit", running("Edit `imagegen.kt`", "edit", at = "/home/me/imagegen.kt"))
+        assertEquals("execute", running("python3 make_image.py out.png", "execute"))
+        assertEquals("tool", running("mcp__plasmallm__get_dressed", "other"))
+        assertEquals("edit", running("Write", "edit", input = "not json"))
+        // The tablet is the tablet, whatever a screenshot is saved as; a finished call is over.
+        assertEquals("tablet", running("mcp__tablet__screen", "other", input = """{"path":"x.png"}"""))
+        assertEquals("thinking", doing(ToolCall("t", "Write cat.png", "edit", "completed")))
+
+        // Its pose and words, and a tab saying `art` (a newer PlasmaLLM) draws it too.
+        assertEquals("paint", Activity.poseFor("art"))
+        assertEquals("making art", Activity.describe("art"))
+        assertEquals("art", Activity.known("art", busy = true))
+        assertTrue("paint" in people.poses)
     }
 
     @Test

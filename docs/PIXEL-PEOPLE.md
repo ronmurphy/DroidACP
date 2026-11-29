@@ -50,8 +50,20 @@ breaks an older DroidACP.
 | `tablet` | `tablet`: holding a tablet |
 | `subagent` | `helper`: a tiny copy of the same person beside them |
 | `note` | `plane`: a paper plane (only that a note went out, never what it says) |
+| `art` | `paint`: at an easel, painting a stroke under a small landscape, a palette in hand |
 | `error` | `oops`: a sweat drop |
 | `stopped` (the agent isn't running) | `empty`: an empty chair |
+
+**Making art** (`art`, the user's idea, 2026-11-29): a running tool call is art when it's
+an `edit` of a picture (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`)
+or of a `sprites.txt`, found in its locations, its arguments' `file_path`, `path` or
+`filePath`, or its title; or when a tool whose kind says nothing is named for making
+pictures (`generate_image`, `image_gen`, `create_image`, `text_to_image`, `edit_image`, in
+any case and with or without `_`, `-` or spaces); or when it's `pixel_person`, an agent
+designing its own look. Reading or looking at a picture stays `read`, and the tablet stays
+`tablet`. DroidACP works it out for the chat on screen (`Activity.isArt`). The other tabs
+show it once PlasmaLLM sends `art`; until then they show what PlasmaLLM says (`edit` or
+`tool`).
 
 Ideas waiting for later, from all three agents: a coffee mug for a long command, a flask for
 tests and a hammer for builds (from the tool's title), plan mode at a drafting table, a
