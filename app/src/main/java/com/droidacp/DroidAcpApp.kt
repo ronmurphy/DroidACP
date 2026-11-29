@@ -24,6 +24,8 @@ import com.droidacp.data.BookmarkStore
 import com.droidacp.data.FolderHistory
 import com.droidacp.data.ProfileStore
 import com.droidacp.data.ViewSettings
+import com.droidacp.data.WallpaperColours
+import com.droidacp.core.people.agentColorsKey
 import com.droidacp.people.PeopleService
 import com.droidacp.service.AgentService
 import com.droidacp.service.Notifications
@@ -34,7 +36,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
@@ -79,6 +86,23 @@ class DroidAcpApp : Application() {
 
     /** Asks a bridge which folders its computer has, for the folder picker. */
     val bridgeFolders by lazy { BridgeFolders(WebSocketTransport.defaultClient()) }
+
+    /** The wallpaper's colours, for the theme's "From the wallpaper". */
+    val wallpaper by lazy { WallpaperColours(this) }
+
+    /**
+     * Whose colours "The agent's colours" uses: the open chat's agent, a key of sprites.txt's
+     * `agent` colours. With no chat open, or while its agent isn't known yet, the last one
+     * stays, also after a restart.
+     */
+    val themeAgent: StateFlow<String?> by lazy {
+        controller.state
+            .map { it.agentColorsKey() }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .onEach { view.lastThemeAgent = it }
+            .stateIn(appScope, SharingStarted.Eagerly, view.lastThemeAgent)
+    }
 
     @Volatile
     private var startedActivities = 0

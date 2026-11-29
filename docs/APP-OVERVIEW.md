@@ -71,6 +71,37 @@ an agent (SSH, a desktop gateway, Bluetooth...) means writing one `Transport`.
 pure functions in `Transcript.kt`, which is why most UI behaviour is testable
 without Android. Compose redraws from the `StateFlow`.
 
+### Themes
+
+*Theme* in the ⋮ menu (`ui/ThemeSheet.kt`, on the agents list and in a chat) sets two things,
+kept in `ViewSettings` (`themeMode`, `themeColours`) for every chat on the device:
+
+- **Light or dark** (`ThemeMode`): as the device, light or dark. `DroidAcpTheme` (`ui/Theme.kt`)
+  also makes the system bars follow it (`enableEdgeToEdge` with DroidACP's light or dark), and
+  hands Compose a `LocalConfiguration` whose night mode is DroidACP's, so
+  `isSystemInDarkTheme()` (the bottom sheets' windows ask it) agrees.
+- **The colours** (`ThemeColours`): *Android's* (Material You's `dynamicColorScheme`, from
+  Android 12, the default there, as before themes), *From the wallpaper*, *The agent's*, or
+  *DroidACP orange* (the icon's colours, the default before Android 12; its unnamed roles are
+  filled with warm greys rather than Material's lavender ones). Each falls back to the orange
+  when it has nothing to go on.
+
+The two DroidACP builds itself are in `core/.../theme/` and tested in `ThemeColorsTest`:
+
+- **Colours as they look:** `Oklch` (Björn Ottosson's Oklab, polar), so a lightness looks the
+  same in any hue; a colour too vivid for sRGB loses chroma, never hue or lightness.
+- **Two seeds** (`Seeds`): the wallpaper's (`data/WallpaperColours.kt`, Android's
+  `WallpaperColors` from 8.1, watched for changes) main colour is its first colourful one, and
+  the accent is the colourful one furthest round the hue wheel from it, else its hue turned
+  60 degrees. An agent's are its `agent` colours in `sprites.txt`, its own first (Gemini: blue,
+  with yellow). The agent is the open chat's (`ChatState.agentColorsKey`, as the strip picks
+  it), and the last one stays with no chat open, also after a restart (`DroidAcpApp.themeAgent`).
+- **Every Material 3 role** (`SchemeColors.build`): the main colour gives the primary and,
+  quieter, the secondary and the greys; the accent the tertiary; a grey main colour (Codex's
+  near-black) a grey theme. Tones are set by Oklch lightness, then each text colour is moved
+  away from what it's shown on until WCAG's contrast holds: 4.5 to 1 for text, 3 for outlines
+  and large text, checked for every agent and dozens of other colours, light and dark.
+
 ### The home-screen widget
 
 `app/.../widget/`. A launcher draws widgets from RemoteViews, so no Compose and no

@@ -58,6 +58,18 @@ object DesktopPerson {
 }
 
 /**
+ * The open chat's agent as a key of `sprites.txt`'s `agent` colours (as the strip picks it), for
+ * a theme in its colours: `unknown` for an agent that has none, and null when no chat is open
+ * or its agent hasn't said what it is yet (connecting), so a theme can keep the last one.
+ */
+fun ChatState.agentColorsKey(people: PixelPeople = PixelPeople.default): String? {
+    if (profile == null || (status == ConnectionStatus.Disconnected && sessionId == null)) return null
+    val tab = sessionId?.let { id -> plasmaLlm?.tabs?.firstOrNull { it.sessionId == id } }
+    val name = tab?.agentName ?: agent?.name ?: tab?.agentTitle ?: return null
+    return people.agentFor(name)
+}
+
+/**
  * The person for the chat open in DroidACP, or null when none is: nothing was opened since
  * DroidACP started. A PlasmaLLM chat is its tab's person in the strip ([stripPerson]); any
  * other is drawn the same way, with a default look for its folder. While the connection is

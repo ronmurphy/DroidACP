@@ -221,6 +221,9 @@ class PixelPeople private constructor(
     /** The colours of an agent (its `agentFor` id), for its bar and its shirt until it chooses one. */
     private fun colorsOf(agent: String): List<Int> = agentColors[agent] ?: agentColors.getValue("unknown")
 
+    /** [agent]'s colours (0xRRGGBB, its own first), as its bar has them; an agent the file doesn't have is `unknown`. */
+    fun agentColors(agent: String): List<Int> = colorsOf(agent)
+
     /** Whose colours an agent wears, from its ACP `agentInfo` name (or title). */
     fun agentFor(agentName: String?): String {
         val n = agentName?.lowercase() ?: return "unknown"

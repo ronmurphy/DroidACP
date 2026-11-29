@@ -105,6 +105,10 @@ is stored with the agent's ID and reused in every pose. Until an agent has chose
 default look that stays the same for its project folder, with the folder's first letter on
 its shirt and its agent's colours as the shirt.
 
+The agents' colours (the `agent` lines in `sprites.txt`) also make DroidACP's theme when *The
+agent's colours* is chosen (Theme, in the ⋮ menu): the chat's agent's first colour leads, and
+the one that stands out most against it is the accent.
+
 PlasmaLLM keeps the choices: each agent calls its `pixel_person` tool once per project (only
 the user can let it choose again, in PlasmaLLM's settings), and PlasmaLLM sends the look as
 each tab's `person` in `_plasmallm/state` (companion protocol 10). DroidACP draws an id it

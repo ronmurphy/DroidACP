@@ -1,7 +1,10 @@
 package com.droidacp.data
 
 import android.content.Context
+import android.os.Build
 import com.droidacp.core.acp.PlasmaLlm
+import com.droidacp.core.theme.ThemeColours
+import com.droidacp.core.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,8 +16,9 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * A device that had agents before the choice existed keeps the developer view it always
  * had; a new one starts with the standard view. [hadAgents] is asked only that first time.
- * And how much of a chat's history opens with it ([historyLimit]), and whether TabDesk's
- * desktop may show the open chat's Pixel Person ([showOnTabDesk]).
+ * And how much of a chat's history opens with it ([historyLimit]), whether TabDesk's
+ * desktop may show the open chat's Pixel Person ([showOnTabDesk]), and the theme
+ * ([themeMode], [themeColours]).
  */
 class ViewSettings(context: Context, hadAgents: () -> Boolean) {
     private val prefs = context.getSharedPreferences("view", Context.MODE_PRIVATE)
@@ -59,7 +63,43 @@ class ViewSettings(context: Context, hadAgents: () -> Boolean) {
         prefs.edit().putBoolean(KEY_TABDESK, on).apply()
     }
 
+    private val _themeMode = MutableStateFlow(ThemeMode.of(prefs.getString(KEY_THEME_MODE, null)))
+
+    /** Light or dark: as the device has it (the default), or always one. */
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+        prefs.edit().putString(KEY_THEME_MODE, mode.id).apply()
+    }
+
+    private val _themeColours = MutableStateFlow(
+        ThemeColours.of(prefs.getString(KEY_THEME_COLOURS, null), DEFAULT_COLOURS).takeIf { it != ThemeColours.Android || ANDROID_COLOURS } ?: DEFAULT_COLOURS,
+    )
+
+    /** Where the theme's colours come from: Android's own from Android 12 (as before themes), else DroidACP's orange. */
+    val themeColours: StateFlow<ThemeColours> = _themeColours.asStateFlow()
+
+    fun setThemeColours(colours: ThemeColours) {
+        _themeColours.value = colours
+        prefs.edit().putString(KEY_THEME_COLOURS, colours.id).apply()
+    }
+
+    /** The last chat's agent (a key of sprites.txt's colours), for the agent's colours with no chat open. */
+    var lastThemeAgent: String?
+        get() = prefs.getString(KEY_THEME_AGENT, null)
+        set(value) {
+            prefs.edit().putString(KEY_THEME_AGENT, value).apply()
+        }
+
     companion object {
+        /** Android picks colours from the wallpaper itself (Material You). */
+        val ANDROID_COLOURS = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        private val DEFAULT_COLOURS = if (ANDROID_COLOURS) ThemeColours.Android else ThemeColours.Classic
+
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_THEME_COLOURS = "theme_colours"
+        private const val KEY_THEME_AGENT = "theme_agent"
         private const val KEY_DEVELOPER = "developer"
         private const val KEY_HISTORY = "history"
         private const val KEY_TABDESK = "show_on_tabdesk"
