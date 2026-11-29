@@ -699,6 +699,107 @@ kTTTTTTTTTTTTTTTTTTk
 ...kttttttttttttk...
 ...kkkJJJJJJkkk.....
 
+# The paint pose's forearm, hand, brush and stroke (ofr's plan): the brush moves one cell a
+# frame along the canvas and leaves the stroke behind it, holds at its end, lifts, jumps
+# back over the start (where the stroke clears), and touches down. Body and head stay still.
+part paint-arm
+fps 4
+grid base 0 0
+............
+RRRRg.......
+.....Nkkkkkk
+.....kSSTTTT
+.....kSSkkkk
+......kk....
+
+frame
+____________
+____Rg______
+_____.N_____
+_____.k_S___
+_____.k_S___
+______._k___
+
+frame
+____________
+_____Rg_____
+______.N____
+______.k_S__
+______.k_S__
+_______._k__
+
+frame
+____________
+______Rg____
+_______.N___
+_______.k_S_
+_______.k_S_
+________._k_
+
+frame
+____________
+____________
+____________
+____________
+____________
+____________
+
+frame
+____________
+____________
+____________
+____________
+____________
+____________
+
+frame
+_______g____
+_______.Nkkk
+________kSST
+___________k
+________.kk.
+_________.._
+
+frame
+_g_____.____
+..Nkkkkkk___
+__kSSTTTTTT_
+__kSSkkk_kk_
+___kk____.._
+____________
+
+frame
+____________
+____________
+____________
+____________
+____________
+____________
+
+frame
+_.__________
+Rg..........
+__Nkkkkkkkkk
+_____TTTTTTT
+__kSSkkkkkkk
+___kk_______
+
+frame
+____________
+_Rg_________
+__.N________
+__.k_S______
+__.k_S______
+___._k______
+
+frame
+____________
+__Rg________
+___.N_______
+___.k_S_____
+___.k_S_____
+____._k_____
+
 part chair
 grid base 0 0
 .kkkkkkkkkkkkkk.
@@ -806,7 +907,8 @@ kkkkkkkkkkkkkkkkkkkkkkkkkk
 .kkkkkkkkkkkkkkkkkkkkkkkk.
 
 # Making art (the `art` activity): at an easel with a small landscape, painting a red
-# stroke on the canvas's bare part, a palette in the other hand.
+# stroke on the canvas's bare part, a palette in the other hand. Its torso is
+# torso-point-left without the forearm, which `paint-arm` draws, so the arm can move.
 pose paint
 head 15 3
 eyes open
@@ -835,14 +937,20 @@ knk......knk
 knk......knk
 kkk......kkk
 
-use torso-point-left 7 13
+grid base 7 13
+.......kkTTTTTTTTkk.
+.......TTTTTTTTTTTTk
+.......TTTkTTTTTkTTk
+.......kkTkTTTTTkTTk
+........kTkTTTTTkTTk
+........kTktTTTtkSSk
+........kTkttttkkSSk
+.........kkkJJJJJkkk
+
+use paint-arm 2 12
 use legs-stand 14 21
 @head
 letter 19 15
-grid over 2 13
-RRRRg.
-.....N
-
 grid over 26 17
 .kkkkk
 kNRNYk

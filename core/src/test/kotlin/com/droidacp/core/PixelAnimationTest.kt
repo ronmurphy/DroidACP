@@ -82,6 +82,33 @@ class PixelAnimationTest {
     }
 
     @Test
+    fun thePainterMovesOnlyTheArmBrushAndStroke() {
+        // ofr's plan: 12 frames at 4 a second (a 3 s loop), the brush one cell a frame along
+        // the canvas, and the body and head never moving.
+        assertEquals((0 until 12).toList(), (0 until 12).map { people.moment("paint", it * 250L, 0).frames["part paint-arm"] })
+        assertEquals(0, people.moment("paint", 3000, 0).frames["part paint-arm"])
+        val look = Look(letter = 'D', agent = "gemini")
+        val still = people.render("paint", look).pixels
+        val moved = mutableSetOf<Int>()
+        for (k in 1 until 12) {
+            val frame = people.render("paint", look, people.moment("paint", k * 250L, 0).copy(blinking = false)).pixels
+            for (y in 0 until PixelPeople.SIZE) for (x in 0 until PixelPeople.SIZE) {
+                val i = y * PixelPeople.SIZE + x
+                if (x in 2..13 && y in 12..17) {
+                    if (frame[i] != still[i]) moved += k
+                } else {
+                    assertEquals(still[i], frame[i], "frame $k: ($x, $y) is outside the arm, brush and stroke")
+                }
+            }
+        }
+        // Every frame but the two holds at the stroke's end and the hover moves something.
+        assertEquals((1 until 12).toSet() - setOf(4, 5, 8), moved.filter { k ->
+            val before = people.render("paint", look, people.moment("paint", (k - 1) * 250L, 0).copy(blinking = false)).pixels
+            !before.contentEquals(people.render("paint", look, people.moment("paint", k * 250L, 0).copy(blinking = false)).pixels)
+        }.toSet())
+    }
+
+    @Test
     fun theFrameComesFromTheClockAndThePhase() {
         val phase = PixelPeople.phaseOf("a")
         for (now in listOf(0L, 1_795_000_000_000L, 1_795_000_000_333L)) {
