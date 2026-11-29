@@ -100,6 +100,7 @@ fun ProfilesScreen(
     onDelete: (Profile) -> Unit,
     onOpenLog: () -> Unit,
     onCheckForUpdates: () -> Unit,
+    onTheme: () -> Unit = {},
 ) {
     var helpOpen by rememberSaveable { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -115,6 +116,7 @@ fun ProfilesScreen(
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Theme") }, onClick = { menuOpen = false; onTheme() })
                             DropdownMenuItem(text = { Text("Check for updates") }, onClick = { menuOpen = false; onCheckForUpdates() })
                         }
                     }

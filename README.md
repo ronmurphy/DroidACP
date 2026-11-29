@@ -288,6 +288,14 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
   conversation and its pictures (a tool's screenshot or image shows on its own, without its card),
   for people who only chat. A device that had agents before keeps Developer; a new one starts
   with Standard
+- **Themes**, under *Theme* in the ⋮ menu (on the agents list and in a chat), for every chat on
+  the device: **light, dark, or as the device**, and where the colours come from:
+  **Android's colours** (Material You, picked from the wallpaper by Android; the default from
+  Android 12), **From the wallpaper** (DroidACP's own pick: the wallpaper's main colour and the
+  one that stands out most against it), **The agent's colours** (the chat's agent, as its
+  Pixel Person's bar has them, changing with the agent: Claude's orange, Gemini's blue with its
+  yellow, ...), or **DroidACP orange**. Each shows a few dots of what it gives. Whatever the
+  colours, text is kept readable (WCAG's 4.5 to 1)
 - **Opening a chat** builds its history out of sight ("Opening the chat… 240 messages so far")
   and shows it once, at its end, instead of racing past as it arrives
 - **Permission prompts**: allow once, always allow, or reject, as offered by the agent
@@ -366,6 +374,7 @@ without anything Android-specific:
 | `markdown/Markdown.kt`, `markdown/Links.kt`, `diff/LineDiff.kt` | Small Markdown parser, what a tapped link is (web, a file on the computer…), line-diff (longest common subsequence) |
 | `people/PixelPeople.kt`, `people/Activity.kt`, `people/Strip.kt` | The Pixel People: reading, drawing and animating `resources/.../people/sprites.txt`, what an agent is doing and its pose, the strip's people |
 | `people/DesktopPerson.kt` | The open chat's person as JSON, for TabDesk's desktop (the people link) |
+| `theme/Oklch.kt`, `theme/ThemeColors.kt` | Themes: colours as they look (Oklch), WCAG contrast, the wallpaper's or agent's two colours, and every Material 3 role with readable text |
 
 **`core/.../agent/`: the built-in agent (also plain Kotlin)**
 

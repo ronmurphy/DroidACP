@@ -46,6 +46,7 @@ import com.droidacp.ui.ChatScreen
 import com.droidacp.ui.ChatsPanel
 import com.droidacp.ui.FolderBrowse
 import com.droidacp.ui.DroidAcpTheme
+import com.droidacp.ui.ThemeSheet
 import com.droidacp.ui.ImagePreparer
 import com.droidacp.ui.LocalImageDecoder
 import com.droidacp.ui.LogScreen
@@ -199,6 +200,7 @@ class MainActivity : ComponentActivity() {
         var editingId by rememberSaveable { mutableStateOf<String?>(null) }
         // "Copy and edit": the edit screen starts from a copy of editingId's agent and saves a new one.
         var copying by rememberSaveable { mutableStateOf(false) }
+        var themeOpen by rememberSaveable { mutableStateOf(false) }
 
         val openChat = openChatRequests.intValue
         LaunchedEffect(openChat) { if (openChat > 0) screen = Screen.Chat }
@@ -313,6 +315,10 @@ class MainActivity : ComponentActivity() {
 
                 override fun checkForUpdates() = app.updater.check()
 
+                override fun openTheme() {
+                    themeOpen = true
+                }
+
                 override fun draftUsed() {
                     draft.value = null
                 }
@@ -390,6 +396,7 @@ class MainActivity : ComponentActivity() {
                     screen = Screen.Log
                 },
                 onCheckForUpdates = { app.updater.check() },
+                onTheme = { themeOpen = true },
             )
 
             Screen.Chat -> {
@@ -466,6 +473,8 @@ class MainActivity : ComponentActivity() {
                 onClear = controller::clearLog,
             )
         }
+
+        if (themeOpen) ThemeSheet(onDismiss = { themeOpen = false })
     }
 
     companion object {

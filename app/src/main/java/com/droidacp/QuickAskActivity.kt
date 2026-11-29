@@ -91,7 +91,8 @@ class QuickAskActivity : ComponentActivity() {
             return
         }
         if (savedInstanceState == null) start(intent)
-        setContent { DroidAcpTheme { QuickAskBox() } }
+        // Its bars stay light-on-dark over the dimmed home screen, whatever the theme.
+        setContent { DroidAcpTheme(systemBars = false) { QuickAskBox() } }
     }
 
     override fun onNewIntent(intent: Intent) {

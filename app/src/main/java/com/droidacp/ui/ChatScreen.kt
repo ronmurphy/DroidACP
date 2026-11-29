@@ -140,6 +140,9 @@ interface ChatActions {
     /** "Check for updates": DroidACP's newest release on GitHub, offered to download and install. */
     fun checkForUpdates()
 
+    /** Theme: light or dark, and the colours. */
+    fun openTheme()
+
     /** The composer took the text of a message that couldn't be sent from a notification. */
     fun draftUsed()
     fun reconnect()
@@ -293,6 +296,7 @@ fun ChatScreen(
                                 DropdownMenuItem(text = { Text("Reconnect") }, onClick = { menuOpen = false; actions.reconnect() })
                             }
                             DropdownMenuItem(text = { Text("Protocol log") }, onClick = { menuOpen = false; actions.openLog() })
+                            DropdownMenuItem(text = { Text("Theme") }, onClick = { menuOpen = false; actions.openTheme() })
                             DropdownMenuItem(text = { Text("Check for updates") }, onClick = { menuOpen = false; actions.checkForUpdates() })
                         }
                     }

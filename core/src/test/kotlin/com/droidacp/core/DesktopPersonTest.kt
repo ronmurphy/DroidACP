@@ -14,6 +14,7 @@ import com.droidacp.core.chat.Profile
 import com.droidacp.core.chat.ProfileKind
 import com.droidacp.core.people.DesktopPerson
 import com.droidacp.core.people.PixelPeople
+import com.droidacp.core.people.agentColorsKey
 import com.droidacp.core.people.desktopPerson
 import com.droidacp.core.people.stripPeople
 import kotlinx.serialization.json.Json
@@ -130,5 +131,16 @@ class DesktopPersonTest {
         assertEquals("\"Claude here\"", local["chat"].toString())
         assertNull(local["agent"], "an agent that hasn't said its name")
         assertEquals("\"unknown\"", local["colors"].toString())
+    }
+
+    @Test
+    fun theThemesAgentIsTheDesktopPersonsColours() {
+        assertEquals("claude", chat.agentColorsKey())
+        assertEquals(chat.desktopPerson()!!.look.agent, chat.agentColorsKey())
+        assertNull(ChatState().agentColorsKey(), "no chat")
+        assertNull(ChatState(status = ConnectionStatus.Connecting, profile = plasma).agentColorsKey(), "its agent isn't known yet")
+        val gemini = chat.copy(plasmaLlm = chat.plasmaLlm!!.copy(tabs = listOf(tabs[0].copy(agentName = "gemini-cli"), tabs[1])))
+        assertEquals("gemini", gemini.agentColorsKey())
+        assertEquals("unknown", chat.copy(plasmaLlm = null, agent = Implementation("my-agent", null, null)).agentColorsKey())
     }
 }
