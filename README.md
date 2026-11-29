@@ -286,7 +286,8 @@ TabDesk's side is its `docs/agent-control.md`. DroidACP's side is
   its own look, shirt included, and can wear pants, shorts, a skirt or a dress, and a Santa
   hat or antlers in December; the bar under its feet is its agent's colours (Claude's
   orange, Gemini's four colours, ...). They move a little: a thinking person's dots count
-  up, a sleeper's Zzz rise, and people blink now and then, each in its own time and the same
+  up, a sleeper's Zzz rise, a painter's brush moves along the canvas (while its agent makes
+  art), and people blink now and then, each in its own time and the same
   on every device. Android's *Remove animations* keeps them still. **Tap** a person to open its
   chat (that never stops anyone's work), **long press** for its name and what it's doing. The
   chat you're in is highlighted, and the strip hides while you type. With PlasmaLLM's

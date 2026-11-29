@@ -22,9 +22,10 @@ tapping an agent swaps to its chat."
   spinner when its agent works; tapping one brings it back. PlasmaLLM keeps who's on a break,
   so the phone, the tablet and its window agree, and brings one back by itself when its tab
   asks for approval or comes to the front.
-- **They move a little:** a thinking person's dots count up, a sleeper's Zzz rise, and
-  people with their eyes open or up blink for 150 ms every 4 s. There's no bobbing (it can
-  make someone motion-sick). See [Animation](#animation).
+- **They move a little:** a thinking person's dots count up, a sleeper's Zzz rise, a
+  painter's brush moves along the canvas, and people with their eyes open or up blink for
+  150 ms every 4 s. There's no bobbing (it can make someone motion-sick). See
+  [Animation](#animation).
 - **The chat you're in** is highlighted. Its pose comes from what DroidACP sees of the
   chat itself (`ChatState.activity` in `core/.../people/Activity.kt`). The other tabs' poses
   come from PlasmaLLM's per-tab `activity` (protocol 9); before that, it's working or idle.
@@ -151,7 +152,23 @@ could be:
   (a letter paints, `.` clears, `_` keeps), and `fps <n>` says how fast (4 if absent). The face's
   `blink <closed ms> <every ms> <eyes...>` closes those eyes for a moment. So far: `sign dots`
   (one dot, two, three, at 2 a second), `sign zzz` (nothing, the small z, then both, at 1 a
-  second), and `blink 150 4000 open up`.
+  second), `blink 150 4000 open up`, and `part paint-arm` (below).
+- **The painter** (`paint`, 2026-11-29, from ofr's advice): its torso is `torso-point-left`
+  without the forearm, and `part paint-arm` draws the forearm, hand, brush and stroke, so `.`
+  shows the canvas behind them. 12 frames at 4 a second, a 3 s loop:
+  - **0–3:** the brush moves one cell a frame, never more while it touches the canvas, and
+    the stroke grows behind it, where the ferrule just was.
+  - **4–5:** holds, as the painter looks at the stroke.
+  - **6:** the brush and hand lift one cell.
+  - **7:** they jump back over the start, still lifted, and the stroke clears under that
+    bigger move.
+  - **8:** a hover.
+  - **9–11:** touch down and paint again, back to the still (the stroke of 4).
+
+  Only the arm, brush and stroke change; the body and head never do
+  (`PixelAnimationTest.thePainterMovesOnlyTheArmBrushAndStroke`). The frames come from
+  `tools/pixelpeople/paint_frames.py`, which places each piece, so every step is exactly
+  one cell.
 - **Still is unchanged.** The grid is frame 0, and a still person (animation off, or an app
   that doesn't animate) shows exactly the drawing it always did. Readers that don't animate
   read the frame blocks as plain lines and ignore them. `PixelAnimationTest` checks that every
