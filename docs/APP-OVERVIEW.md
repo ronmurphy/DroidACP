@@ -648,6 +648,32 @@ Tests: `TabletRelayTest` runs the relay and the controller against a fake
 PlasmaLLM and a fake TabDesk; the Binder side was tried on an emulator against
 TabDesk's build.
 
+### The people link (TabDesk's desktop)
+
+TabDesk's desktop can show the open chat's Pixel Person, big (TabDesk's
+`docs/people-link.md`, version 1). This is apart from the tablet relay: no approval, and
+it works for every chat.
+
+- **`app/.../people/PeopleService.kt`**, exported with the action
+  `com.droidacp.action.PEOPLE`, serves `IPeopleService` (`watch`, `unwatch`) and calls
+  `IPeopleCallback.onChanged(json)` (one-way), from `app/src/main/aidl/com/droidacp/people/`,
+  the same files as TabDesk's. TabDesk binds without `BIND_AUTO_CREATE`, so it never
+  starts DroidACP; `DroidAcpApp.onCreate` binds the service to DroidACP itself
+  (`PeopleService.keepUp`), so it's there whenever DroidACP's process is.
+- **The caller:** `watch` checks `Binder.getCallingUid()`: its packages must be exactly
+  `dev.tabdesk`, signed with TabDesk's release key (`hasSigningCertificate` with
+  `CERT_INPUT_SHA256`, which follows its v3 lineage; on Android 8.0 and 8.1, the SHA-256 of
+  `GET_SIGNATURES`). Anyone else gets a `SecurityException`.
+- **Sending:** the watchers are in a `RemoteCallbackList`. A new one gets the state at once.
+  While any watch, the controller's state and the switch are turned into JSON
+  (`DesktopPerson.json`), and sent only when it differs, at most one every 250 ms, the
+  newest when they're up (`conflate` and a delay).
+- **The switch** is `ViewSettings.showOnTabDesk` ("Show the open chat on TabDesk's
+  desktop" in Session settings, shown where TabDesk is installed, on by default). Off,
+  only `{"v":1,"chat":null,"sharing":false}` is sent.
+
+Tests: `DesktopPersonTest` (the JSON, and that it's the strip's person).
+
 ## The built-in agent ("On this device")
 
 `core/.../agent/`. A small coding agent in the spirit of Claude Code:

@@ -30,6 +30,31 @@ tapping an agent swaps to its chat."
   chat itself (`ChatState.activity` in `core/.../people/Activity.kt`). The other tabs' poses
   come from PlasmaLLM's per-tab `activity` (protocol 9); before that, it's working or idle.
 
+## On TabDesk's desktop
+
+TabDesk's desktop can show the chat open in DroidACP as one big person, resizable like a
+Folder View (the user's idea, 2026-11-29). DroidACP says what to show and TabDesk draws it
+from its own copy of `sprites.txt`, so a new pose needs only the file. The link is
+TabDesk's `docs/people-link.md`, version 1: TabDesk binds DroidACP's `PeopleService`
+(action `com.droidacp.action.PEOPLE`) and calls `watch`, and DroidACP sends the whole state
+as JSON at once and after every change, at most one every 250 ms (the newest when they're
+up).
+
+- **Who:** the open chat is DroidACP's one chat, wherever DroidACP is on screen. Its
+  person is the strip's (`ChatState.desktopPerson` in `core/.../people/DesktopPerson.kt`,
+  which uses the strip's `stripPerson`): the same look, fully worked out, its `colors` (the
+  agent's key in `sprites.txt`), and `phase_id`, the tab's id or the session's, so it moves
+  in step with the strip. A chat outside PlasmaLLM gets a default look for its folder, as a
+  tab does.
+- **What it says:** `pose` and `words` as above. While connecting or reconnecting it's
+  `starting`, a failed connection is `error`, and a chat that stopped is `empty`, "not
+  running". With no chat open, `chat` is null and TabDesk shows the `room`. `detail` is the
+  running tool's title, as in the long-press menu.
+- **The look's keys** are those of an agent's own `person`. `shirt` left out means the
+  shirt in `colors`, and `letter` left out means no letter.
+- **Only TabDesk's release build** may watch (its package, and its signing certificate's
+  SHA-256), and DroidACP has a switch for it in Session settings, on by default.
+
 ## What the agent is doing, and its pose
 
 The words are PlasmaLLM's per-tab `activity` vocabulary (protocol 9), which DroidACP also
