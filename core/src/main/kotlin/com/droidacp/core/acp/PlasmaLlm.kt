@@ -44,9 +44,10 @@ object PlasmaLlm {
      * permission request (shown like any other) and agents like Antigravity, whose tools are
      * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]); 22, a shorter
      * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]);
-     * 23, a message while the agent works ([STEERING]).
+     * 23, a message while the agent works ([STEERING]); 24, blast_radius's card, with "Not a
+     * problem" ([BLAST]).
      */
-    const val PROTOCOL = 23
+    const val PROTOCOL = 24
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -650,7 +651,10 @@ sealed interface PlasmaEvent {
                 val text = params.str("text")?.replace(Regex("\\s+"), " ")?.trim()?.take(MAX_PROGRESS_CHARS)
                 if (toolCallId.isNullOrEmpty() || text.isNullOrEmpty()) null else ToolProgress(params.str("sessionId") ?: "", toolCallId, text)
             }
-            PlasmaLlm.BLAST_METHOD -> BlastReport.parse(params)?.let { Blast(params.str("sessionId") ?: "", it, params.bool("earlier") == true) }
+            PlasmaLlm.BLAST_METHOD -> BlastReport.parse(params)?.let {
+                // In an earlier page, marked in its params' `_meta`, as the updates are marked in theirs.
+                Blast(params.str("sessionId") ?: "", it, params.obj("_meta")?.obj("plasmallm")?.bool("earlier") == true)
+            }
             PlasmaLlm.BLAST_MARKED -> {
                 val key = params.str("key")
                 if (key.isNullOrEmpty()) {

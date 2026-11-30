@@ -14,7 +14,9 @@ import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.ChatView
 import com.droidacp.core.chat.Transcript
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -102,6 +104,13 @@ class BlastTest {
         assertEquals(listOf("import b", "", "b.load()"), finding.code?.lines)
         assertEquals(1, finding.code?.first)
         assertFalse(report.fromMessage)
+
+        // From an earlier page of the history: marked in the params' _meta (PlasmaLLM's doc, version 24).
+        val page = buildJsonObject {
+            params.forEach { (k, v) -> put(k, v) }
+            put("_meta", buildJsonObject { put("plasmallm", buildJsonObject { put("earlier", true) }) })
+        }
+        assertTrue((PlasmaEvent.parse(PlasmaLlm.BLAST_METHOD, page) as PlasmaEvent.Blast).earlier)
 
         // Nothing found, no card; a mark without a key, nothing.
         assertNull(PlasmaEvent.parse(PlasmaLlm.BLAST_METHOD, Json.parseToJsonElement("""{"sessionId":"chat-a","text":"No issues found for blast radius","findings":[]}""").jsonObject))
