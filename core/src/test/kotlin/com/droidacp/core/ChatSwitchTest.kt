@@ -250,6 +250,7 @@ private fun ChatItem.text(): String = when (this) {
     is ChatItem.Thought -> text
     is ChatItem.Note -> text
     is ChatItem.Tool -> call.title
+    is ChatItem.Blast -> report.title
 }
 
 private fun agentChunk(text: String) = buildJsonObject {

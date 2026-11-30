@@ -38,6 +38,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
@@ -638,6 +639,60 @@ class PlasmaLlmTest {
     }
 
     @Test
+    fun blastRadiusCardsComeAndTheirFindingsCanBeMarked() = runBlocking {
+        val c = controller { protocol = PlasmaLlm.BLAST }
+        c.connect(plasmaProfile)
+        c.joined("chat-a")
+        val key = "src/a.py\nload\nload() was removed from src/b.py; still called here"
+        val card = buildJsonObject {
+            put("sessionId", "chat-a")
+            put("id", "plasmallm-blast-1")
+            put("told", "told")
+            put("text", "blast radius has found:\nsrc/a.py > load > 3 - load() was removed from src/b.py; still called here (by name)\nChanged: 1 file.")
+            putJsonArray("findings") {
+                add(buildJsonObject {
+                    put("rel", "src/a.py"); put("line", 3); put("name", "load")
+                    put("reason", "load() was removed from src/b.py; still called here"); put("how", "by name"); put("key", key)
+                })
+            }
+        }
+        // Another chat's card isn't this one's.
+        host.notify(PlasmaLlm.BLAST_METHOD, buildJsonObject { card.forEach { (k, v) -> put(k, if (k == "sessionId") JsonPrimitive("chat-b") else v) } })
+        host.notify(PlasmaLlm.BLAST_METHOD, card)
+        val shown = c.waitFor("the card") { s -> s.items.any { it is ChatItem.Blast } }
+        assertEquals(1, shown.items.count { it is ChatItem.Blast })
+        assertEquals("Changed: 1 file.", (shown.items.single { it is ChatItem.Blast } as ChatItem.Blast).report.notes.single())
+
+        // Marked here: the card changes at once, and PlasmaLLM is asked.
+        assertNull(c.blastNotAProblem(key, true))
+        assertEquals(true, c.state.value.blastMarks[key])
+        val asked = host.waitForRequests(PlasmaLlm.BLAST_NOT_A_PROBLEM, 1).single()
+        assertEquals(listOf("chat-a", key, "true"), listOf(asked.str("sessionId"), asked.str("key"), asked["notAProblem"].toString()))
+
+        // Taken back on the computer, in the same folder.
+        host.notify(PlasmaLlm.BLAST_MARKED, buildJsonObject { put("sessionId", "chat-z"); put("cwd", "/home/me/project/"); put("key", key); put("notAProblem", false) })
+        c.waitFor("the mark from the computer") { it.blastMarks[key] == false }
+        // Another folder's mark isn't this chat's.
+        host.notify(PlasmaLlm.BLAST_MARKED, buildJsonObject { put("sessionId", "chat-z"); put("cwd", "/home/me/other"); put("key", "other"); put("notAProblem", true) })
+
+        // Refused: the card goes back, and the user is told why.
+        host.blastError = RpcError(-32602, "No such chat.", null)
+        assertEquals("No such chat.", c.blastNotAProblem(key, true))
+        assertEquals(false, c.state.value.blastMarks[key])
+        assertNull(c.state.value.blastMarks["other"])
+    }
+
+    @Test
+    fun anOlderPlasmaLlmTakesNoMarks() = runBlocking {
+        val c = controller { protocol = PlasmaLlm.STEERING }
+        c.connect(plasmaProfile)
+        c.joined("chat-a")
+        assertTrue(c.blastNotAProblem("k", true)!!.contains("Update PlasmaLLM"))
+        assertTrue(host.requests.none { it.first == PlasmaLlm.BLAST_NOT_A_PROBLEM })
+        assertTrue(c.state.value.blastMarks.isEmpty())
+    }
+
+    @Test
     fun notesBetweenAgentsAreKeptButNotShownOrNotified() = runBlocking {
         val note = "[Note from PlasmaLLM] PlasmaLLM delivered these notes.\n\nThe protocol doc changed."
         val c = controller { history["chat-a"] = listOf(userChunk(note, "uuid-n1"), agentChunk("Noted.", "msg-n1")) }
@@ -872,6 +927,10 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
     @Volatile
     var closeWorks = true
     var promptError: (() -> RpcError)? = null
+
+    /** `_plasmallm/blast_not_a_problem` fails with this (protocol 24). */
+    @Volatile
+    var blastError: RpcError? = null
     val permissionReply = kotlinx.coroutines.CompletableDeferred<JsonObject>()
     private var newChats = 0
     private var nextId = 1000L
@@ -1121,6 +1180,10 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
                 } else {
                     reply(id, buildJsonObject { put("stopReason", "end_turn") })
                 }
+            }
+            PlasmaLlm.BLAST_NOT_A_PROBLEM -> {
+                val e = blastError
+                if (e != null) error(id, e) else reply(id, JsonObject(emptyMap()))
             }
             "_session/steering" -> {
                 val e = steerError

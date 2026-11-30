@@ -193,6 +193,18 @@ class AcpClient(
         )
     }
 
+    /** Mark blast_radius's finding [key] in [sessionId]'s project folder as not a problem, or take that back (protocol 24). */
+    suspend fun blastNotAProblem(sessionId: String, key: String, notAProblem: Boolean) {
+        rpc.request(
+            PlasmaLlm.BLAST_NOT_A_PROBLEM,
+            buildJsonObject {
+                put("sessionId", sessionId)
+                put("key", key)
+                put("notAProblem", notAProblem)
+            },
+        )
+    }
+
     /** Close PlasmaLLM's tab [tabId] (protocol 15); [force] also while its agent works, cutting the turn. */
     suspend fun closeTab(tabId: String, force: Boolean = false) {
         rpc.request(

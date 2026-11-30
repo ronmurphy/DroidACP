@@ -274,6 +274,7 @@ class MainActivity : ComponentActivity() {
 
                 override suspend fun showTab(tabId: String) = controller.showTab(tabId)
                 override suspend fun setBreak(tabId: String, onBreak: Boolean) = controller.setBreak(tabId, onBreak)
+                override suspend fun blastNotAProblem(key: String, notAProblem: Boolean) = controller.blastNotAProblem(key, notAProblem)
 
                 override fun removeBookmark(sessionId: String) {
                     val profileId = controller.state.value.profile?.id ?: return

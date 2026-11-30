@@ -3,6 +3,7 @@ package com.droidacp.core.chat
 import com.droidacp.core.acp.AgentCapabilities
 import com.droidacp.core.acp.AuthMethod
 import com.droidacp.core.acp.AvailableCommand
+import com.droidacp.core.acp.BlastReport
 import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
@@ -38,7 +39,9 @@ sealed interface ChatItem {
      * [agentNote]: PlasmaLLM delivering notes from another tab's agent; kept, but not shown.
      * [steered]: sent while the agent worked, into its running turn (protocol 23), shown in
      * purple, "You – while it worked". [waiting]: sent from here while the agent worked, kept by
-     * PlasmaLLM until the turn ends; the prompt it then goes as replaces it.
+     * PlasmaLLM until the turn ends; the prompt it then goes as replaces it. [blastTold]: PlasmaLLM
+     * telling the agent what blast_radius found ([BlastReport.isMessage]); shown folded to a line,
+     * under its card.
      */
     data class User(
         override val key: Long,
@@ -49,6 +52,7 @@ sealed interface ChatItem {
         val agentNote: Boolean = false,
         val steered: Boolean = false,
         val waiting: Boolean = false,
+        val blastTold: Boolean = false,
     ) : ChatItem
 
     data class Agent(
@@ -72,6 +76,9 @@ sealed interface ChatItem {
     ) : ChatItem
 
     enum class Severity { Info, Warning, Error }
+
+    /** What blast_radius found after a turn, sent as a card (protocol 24). */
+    data class Blast(override val key: Long, val report: BlastReport) : ChatItem
 }
 
 /** The same item with another [ChatItem.key] (an earlier page's, put before the chat's). */
@@ -81,6 +88,7 @@ fun ChatItem.withKey(key: Long): ChatItem = when (this) {
     is ChatItem.Thought -> copy(key = key)
     is ChatItem.Tool -> copy(key = key)
     is ChatItem.Note -> copy(key = key)
+    is ChatItem.Blast -> copy(key = key)
 }
 
 /** A permission question waiting for the user. The answer goes to [AgentController.answerPermission]. */
@@ -238,6 +246,13 @@ data class ChatState(
     val history: HistoryPage? = null,
     /** An earlier page of the history is coming. */
     val loadingEarlier: Boolean = false,
+    /**
+     * blast_radius's findings (by [com.droidacp.core.acp.BlastFinding.key]) marked as not a
+     * problem, true, or taken back, false, since the chat opened: here, on the computer or
+     * another device (protocol 24). It's kept per project folder, so it wins over what a card
+     * said when it came.
+     */
+    val blastMarks: Map<String, Boolean> = emptyMap(),
     val nextKey: Long = 1,
 ) {
     val isConnected: Boolean get() = status == ConnectionStatus.Connected
@@ -250,6 +265,9 @@ data class ChatState(
 
     /** PlasmaLLM shows a project's to-do list (protocol 17). */
     val offersTodo: Boolean get() = isConnected && (plasmaLlm?.protocol ?: 0) >= PlasmaLlm.TODO
+
+    /** "Not a problem" on blast_radius's cards (protocol 24). */
+    val offersBlast: Boolean get() = canChat && (plasmaLlm?.protocol ?: 0) >= PlasmaLlm.BLAST
 
     /** PlasmaLLM has the people strip's break room (protocol 19). */
     val offersBreak: Boolean get() = isConnected && (plasmaLlm?.protocol ?: 0) >= PlasmaLlm.BREAK

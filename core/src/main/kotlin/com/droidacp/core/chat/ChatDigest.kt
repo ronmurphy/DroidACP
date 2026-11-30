@@ -107,11 +107,12 @@ object ChatDigest {
     }
 
     private fun rowOf(item: ChatItem): Row? = when (item) {
-        is ChatItem.User -> if (item.agentNote) null else textOrAttachments(item.text.trim().take(USER_CHARS), item.attachments.size)?.let { Row(Kind.User, it) }
+        is ChatItem.User -> if (item.agentNote) null else if (item.blastTold) Row(Kind.Note, BLAST_TOLD) else textOrAttachments(item.text.trim().take(USER_CHARS), item.attachments.size)?.let { Row(Kind.User, it) }
         is ChatItem.Agent -> textOrAttachments(plainText(item.text, AGENT_CHARS), item.attachments.size)?.let { Row(Kind.Agent, it) }
         is ChatItem.Note -> item.text.trim().takeIf { it.isNotEmpty() }?.let {
             Row(if (item.severity == ChatItem.Severity.Info) Kind.Note else Kind.Problem, it.take(USER_CHARS))
         }
+        is ChatItem.Blast -> Row(Kind.Problem, item.report.title)
         is ChatItem.Tool, is ChatItem.Thought -> null
     }
 
@@ -148,6 +149,9 @@ object ChatDigest {
         val deny = options.firstOrNull { it.kind == "reject_once" } ?: options.firstOrNull { !it.isAllow }
         return allow to deny
     }
+
+    /** PlasmaLLM's message to the agent about blast_radius, folded as the chat folds it. */
+    const val BLAST_TOLD = "Plasma LLM told the agent what blast radius found"
 
     private const val USER_CHARS = 1000
     private const val AGENT_CHARS = 2000

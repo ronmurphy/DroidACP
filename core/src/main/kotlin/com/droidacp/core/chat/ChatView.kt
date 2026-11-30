@@ -1,5 +1,6 @@
 package com.droidacp.core.chat
 
+import com.droidacp.core.acp.BlastReport
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.ToolCall
 import com.droidacp.core.acp.ToolContent
@@ -19,8 +20,29 @@ object ChatView {
             is ChatItem.User -> !item.agentNote
             is ChatItem.Thought -> developer
             is ChatItem.Tool -> developer || picturesOf(item.call).isNotEmpty()
-            is ChatItem.Agent, is ChatItem.Note -> true
+            // What blast_radius found shows in both views, as on the computer.
+            is ChatItem.Agent, is ChatItem.Note, is ChatItem.Blast -> true
         }
+    }
+
+    /**
+     * The card each of PlasmaLLM's messages to the agent about blast_radius draws above its
+     * folded line, by the message's key: read from the message's own list, unless a card
+     * PlasmaLLM sent (protocol 24) came before it with the same findings. An older PlasmaLLM
+     * sends only the message, and a reopened chat may have only that.
+     */
+    fun toldCards(items: List<ChatItem>): Map<Long, BlastReport> {
+        val seen = mutableSetOf<String>()
+        val cards = mutableMapOf<Long, BlastReport>()
+        for (item in items) {
+            if (item is ChatItem.Blast) {
+                item.report.findings.forEach { seen += it.key; seen += it.place }
+            } else if (item is ChatItem.User && item.blastTold) {
+                val report = BlastReport.fromMessage(item.text) ?: continue
+                if (report.findings.any { it.key !in seen && it.place !in seen }) cards[item.key] = report
+            }
+        }
+        return cards
     }
 
     /** A tool's pictures, for the standard view. */

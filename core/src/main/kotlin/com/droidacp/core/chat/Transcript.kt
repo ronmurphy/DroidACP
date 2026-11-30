@@ -1,5 +1,6 @@
 package com.droidacp.core.chat
 
+import com.droidacp.core.acp.BlastReport
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.Plan
@@ -83,6 +84,12 @@ object Transcript {
 
     fun addNote(state: ChatState, text: String, severity: ChatItem.Severity = ChatItem.Severity.Info): ChatState =
         state.copy(items = state.items + ChatItem.Note(state.nextKey, text, severity), nextKey = state.nextKey + 1)
+
+    /** blast_radius's card, after what's there; one PlasmaLLM sends again (the same id) only once. */
+    fun addBlast(state: ChatState, report: BlastReport): ChatState {
+        if (report.id != null && state.items.any { it is ChatItem.Blast && it.report.id == report.id }) return state
+        return state.copy(items = state.items + ChatItem.Blast(state.nextKey, report), nextKey = state.nextKey + 1)
+    }
 
     /** Human readable explanation of why a turn ended, or null for a normal end. */
     fun describeStopReason(reason: String): String? = when (reason) {
@@ -176,8 +183,12 @@ object Transcript {
                 is ContentBlock.Text -> last.copy(text = last.text + content.text)
                 else -> last.copy(attachments = last.attachments + content)
             }
-            // One marked chunk marks the whole message.
-            return state.copy(items = state.items.dropLast(1) + updated.copy(remote = last.remote || remote, steered = last.steered || steered))
+            // One marked chunk marks the whole message. blast_radius's is known by its start, which
+            // may come in more than one chunk.
+            val blastTold = last.blastTold || (state.plasmaLlm != null && BlastReport.isMessage(updated.text))
+            return state.copy(
+                items = state.items.dropLast(1) + updated.copy(remote = last.remote || remote, steered = last.steered || steered, blastTold = blastTold),
+            )
         }
         val item = when (content) {
             is ContentBlock.Text -> ChatItem.User(
@@ -187,6 +198,7 @@ object Transcript {
                 remote = remote,
                 agentNote = state.plasmaLlm != null && PlasmaLlm.isAgentNote(content.text),
                 steered = steered,
+                blastTold = state.plasmaLlm != null && BlastReport.isMessage(content.text),
             )
             else -> ChatItem.User(state.nextKey, "", listOf(content), messageId, remote, steered = steered)
         }

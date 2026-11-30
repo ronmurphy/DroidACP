@@ -587,6 +587,38 @@ class AgentController(
     }
 
     /**
+     * Mark blast_radius's finding [key] as not a problem in the open chat's project folder, or
+     * take that back ([notAProblem] false), protocol 24. The card changes at once, and every
+     * screen's when PlasmaLLM says so. Null when done, else why not, in words for the user; the
+     * card then goes back as it was.
+     */
+    suspend fun blastNotAProblem(key: String, notAProblem: Boolean): String? {
+        val l = link ?: return "DroidACP isn't connected to PlasmaLLM."
+        val s = _state.value
+        val sessionId = s.sessionId
+        if (!l.plasma || !s.offersBlast || sessionId == null) {
+            return "This PlasmaLLM can't take \"Not a problem\" from here. Update PlasmaLLM on the computer."
+        }
+        val before = s.blastMarks[key]
+        _state.update { it.copy(blastMarks = it.blastMarks + (key to notAProblem)) }
+        return try {
+            l.client.blastNotAProblem(sessionId, key, notAProblem)
+            null
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            // Unless another screen's mark came meanwhile.
+            _state.update { st ->
+                when {
+                    st.blastMarks[key] != notAProblem -> st
+                    before == null -> st.copy(blastMarks = st.blastMarks - key)
+                    else -> st.copy(blastMarks = st.blastMarks + (key to before))
+                }
+            }
+            if (e is RpcException) e.message ?: "PlasmaLLM didn't take it." else "PlasmaLLM didn't answer: ${e.message}"
+        }
+    }
+
+    /**
      * Whether [sessionId] is still in the agent's list for [cwd], checked before a
      * bookmark opens: a chat that's gone makes PlasmaLLM start a new one on the computer,
      * closing the one open there. Null when it couldn't be checked (the agent can't list
@@ -1068,6 +1100,7 @@ class AgentController(
         tabletProgress = null,
         history = null,
         loadingEarlier = false,
+        blastMarks = emptyMap(),
     )
 
     private fun cancelAllPermissions() {
@@ -1754,6 +1787,20 @@ class AgentController(
                         if (s.sessionId != event.sessionId) s else s.copy(toolProgress = s.toolProgress + (event.toolCallId to event.text))
                     }
                     relay?.declared == true -> showTabletProgress(event.text)
+                }
+                // blast_radius's card goes where it came: after the turn it checked, or in the
+                // earlier page being read.
+                is PlasmaEvent.Blast -> when {
+                    event.sessionId in left -> {}
+                    event.earlier -> earlier = earlier?.let { page -> if (page.sessionId == event.sessionId) Transcript.addBlast(page, event.report) else page }
+                    else -> _state.update { s -> if (s.sessionId == event.sessionId) Transcript.addBlast(s, event.report) else s }
+                }
+                // A mark is the project folder's, so another chat's there counts too.
+                is PlasmaEvent.BlastMarked -> _state.update { s ->
+                    val mark = event.mark
+                    val here = s.sessionId != null && s.sessionId == mark.sessionId ||
+                        mark.cwd.isNotEmpty() && s.folder?.takeIf { it.isNotEmpty() }?.trimEnd('/') == mark.cwd.trimEnd('/')
+                    if (here) s.copy(blastMarks = s.blastMarks + (mark.key to mark.notAProblem)) else s
                 }
                 null -> {}
             }
