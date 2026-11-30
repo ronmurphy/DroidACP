@@ -513,6 +513,24 @@ changes go through it, with a version bump. DroidACP's side:
     turn started meanwhile.
   - An error, a closed connection or a switch to another chat puts it back in the
     box with a note.
+- **What blast radius found** (PlasmaLLM's item 50, its `docs/blast-radius.md`): after
+  a turn, PlasmaLLM checks what the changes may have broken, and shows a card. The
+  phone shows the same card in both views (`ChatView.shown`), in `ui/BlastCard.kt`.
+  - **Protocol 24** (planned with plasmaLLM; DroidACP says 24 once PlasmaLLM's is out):
+    `_plasmallm/blast` brings the card (`BlastReport.parse`, a `ChatItem.Blast`, once
+    per `id`), with each finding's `code`, the lines around it, shown when its place is
+    tapped. *Not a problem* and *Undo* send `_plasmallm/blast_not_a_problem {sessionId,
+    key, notAProblem}` (`AgentController.blastNotAProblem`), and the card changes at once.
+    `_plasmallm/blast_marked`, for a mark made on any screen, goes into
+    `ChatState.blastMarks`, which wins over what the card said, for the chat and for
+    others in its folder. A refused mark goes back, with PlasmaLLM's reason.
+  - **The message to the agent** (`[From Plasma LLM] Plasma LLM checks what each of your
+    turns changed (blast_radius)…`, `ChatItem.User.blastTold`) folds to one line, as in
+    PlasmaLLM's window. With no card before it with its findings (an older PlasmaLLM, or
+    a history without cards), the phone reads one from the message's own list
+    (`BlastReport.fromMessage`, `ChatView.toldCards`), with "Not a problem" only from 24,
+    by the key PlasmaLLM documents (file, name and reason). Tests: `BlastTest`, and two
+    in `PlasmaLlmTest`.
 
   Steered chunks from PlasmaLLM (`_meta.plasmallm.steered`, live and in the
   history) are shown the same way (`UserMessageChunk.steered`). Without PlasmaLLM,

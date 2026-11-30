@@ -2,6 +2,7 @@
 
 package com.droidacp.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -131,6 +133,9 @@ interface ChatActions {
 
     /** Send tab [tabId]'s person to the break room, or back (protocol 19). Null when done, else why not. */
     suspend fun setBreak(tabId: String, onBreak: Boolean): String?
+
+    /** blast_radius's "Not a problem" for finding [key], or Undo (protocol 24). Null when done, else why not. */
+    suspend fun blastNotAProblem(key: String, notAProblem: Boolean): String?
 
     /** Show [cwd]'s to-do list (protocol 17; null: the open chat's folder), into [ChatState.todo]. */
     fun openTodo(cwd: String?)
@@ -226,6 +231,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val follower = remember(listState) { EndFollower(listState) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Scaffold(
         topBar = {
@@ -346,7 +352,18 @@ fun ChatScreen(
                 state.items.isEmpty() && state.startingSession -> CenterMessage(startingText(state), progress = true)
                 state.tabProblem != null && state.sessionId == null -> TabProblemPanel(state.tabProblem!!, actions, onChats = ::openChats)
                 state.items.isEmpty() && state.canChat -> EmptyChat(state)
-                else -> MessageList(state, listState, side, developer, onLoadEarlier = actions::loadEarlier)
+                else -> MessageList(
+                    state,
+                    listState,
+                    side,
+                    developer,
+                    onLoadEarlier = actions::loadEarlier,
+                    onMark = if (state.offersBlast) {
+                        { key, on -> scope.launch { actions.blastNotAProblem(key, on)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } } }
+                    } else {
+                        null
+                    },
+                )
             }
 
             Column(Modifier.padding(horizontal = side, vertical = 6.dp)) {
@@ -520,10 +537,19 @@ private fun subtitle(state: ChatState): String {
 }
 
 @Composable
-private fun MessageList(state: ChatState, listState: LazyListState, side: Dp, developer: Boolean, onLoadEarlier: () -> Unit) {
+private fun MessageList(
+    state: ChatState,
+    listState: LazyListState,
+    side: Dp,
+    developer: Boolean,
+    onLoadEarlier: () -> Unit,
+    onMark: ((key: String, notAProblem: Boolean) -> Unit)?,
+) {
     // Leave room at the top for the plan bar, which floats over the list.
     val topPadding = if (developer && state.plans.isNotEmpty()) 64.dp else 8.dp
     val shown = ChatView.shown(state, developer)
+    // blast_radius's cards read from PlasmaLLM's messages to the agent, where it sent none itself.
+    val toldCards = remember(state.items) { ChatView.toldCards(state.items) }
     val earlierRow = state.history?.more == true
     // Earlier messages go above (protocol 22): the message that was first stays in view, with
     // a little of the new ones above it, instead of the list jumping to the oldest.
@@ -551,7 +577,7 @@ private fun MessageList(state: ChatState, listState: LazyListState, side: Dp, de
         }
         items(shown, key = { it.key }) { item ->
             when (item) {
-                is ChatItem.User -> UserBubble(item)
+                is ChatItem.User -> if (item.blastTold) BlastToldView(item, toldCards[item.key], state.blastMarks, onMark) else UserBubble(item)
                 is ChatItem.Agent -> AgentMessage(item)
                 is ChatItem.Thought -> ThoughtView(item, live = state.busy && item === state.items.lastOrNull())
                 is ChatItem.Tool -> if (developer) {
@@ -564,6 +590,7 @@ private fun MessageList(state: ChatState, listState: LazyListState, side: Dp, de
                     ToolPictures(item.call)
                 }
                 is ChatItem.Note -> NoteView(item)
+                is ChatItem.Blast -> BlastCard(item.report, state.blastMarks, onMark)
             }
         }
         if (state.busy) {

@@ -109,6 +109,18 @@ object PlasmaLlm {
      */
     const val STEERING = 23
 
+    /**
+     * What blast_radius found after a turn, as a card (protocol 24): [BLAST_METHOD] brings it
+     * ([BlastReport.parse]), [BLAST_NOT_A_PROBLEM] `{sessionId, key, notAProblem}` marks a finding
+     * as not a problem (or takes that back) in its project folder, and [BLAST_MARKED] tells every
+     * device of a mark, made anywhere. Before 24, the card is read from PlasmaLLM's message to the
+     * agent ([BlastReport.fromMessage]), without "Not a problem".
+     */
+    const val BLAST = 24
+    const val BLAST_METHOD = "_plasmallm/blast"
+    const val BLAST_NOT_A_PROBLEM = "_plasmallm/blast_not_a_problem"
+    const val BLAST_MARKED = "_plasmallm/blast_marked"
+
     /** How many messages a chat opens with unless the user chose otherwise. */
     const val DEFAULT_HISTORY = 50
 
@@ -601,6 +613,15 @@ sealed interface PlasmaEvent {
      */
     data class ToolProgress(val sessionId: String, val toolCallId: String, val text: String) : PlasmaEvent
 
+    /**
+     * What blast_radius found after a turn in [sessionId] (protocol 24), as a card. [earlier]: it
+     * belongs to an earlier page of the history, which this device asked for.
+     */
+    data class Blast(val sessionId: String, val report: BlastReport, val earlier: Boolean = false) : PlasmaEvent
+
+    /** A finding was marked as not a problem, or that was taken back, on any screen (protocol 24). */
+    data class BlastMarked(val mark: BlastMark) : PlasmaEvent
+
     companion object {
         fun parse(method: String, params: JsonObject): PlasmaEvent? = when (method) {
             PlasmaLlm.STATE -> State(PlasmaChat.parse(params), params.bool("tabletTools"), PlasmaTab.parseAll(params))
@@ -628,6 +649,15 @@ sealed interface PlasmaEvent {
                 // One line, and short: it's plain text, shown as it came.
                 val text = params.str("text")?.replace(Regex("\\s+"), " ")?.trim()?.take(MAX_PROGRESS_CHARS)
                 if (toolCallId.isNullOrEmpty() || text.isNullOrEmpty()) null else ToolProgress(params.str("sessionId") ?: "", toolCallId, text)
+            }
+            PlasmaLlm.BLAST_METHOD -> BlastReport.parse(params)?.let { Blast(params.str("sessionId") ?: "", it, params.bool("earlier") == true) }
+            PlasmaLlm.BLAST_MARKED -> {
+                val key = params.str("key")
+                if (key.isNullOrEmpty()) {
+                    null
+                } else {
+                    BlastMarked(BlastMark(params.str("sessionId") ?: "", params.str("cwd") ?: "", key, params.bool("notAProblem") ?: true))
+                }
             }
             else -> null
         }
