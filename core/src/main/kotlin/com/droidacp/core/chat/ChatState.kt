@@ -13,6 +13,7 @@ import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.PlasmaAgent
 import com.droidacp.core.acp.PlasmaHello
 import com.droidacp.core.acp.PlasmaLlm
+import com.droidacp.core.acp.PlasmaNote
 import com.droidacp.core.acp.PlasmaTab
 import com.droidacp.core.acp.Plan
 import com.droidacp.core.acp.SessionMode
@@ -41,7 +42,8 @@ sealed interface ChatItem {
      * purple, "You – while it worked". [waiting]: sent from here while the agent worked, kept by
      * PlasmaLLM until the turn ends; the prompt it then goes as replaces it. [blastTold]: PlasmaLLM
      * telling the agent what blast_radius found ([BlastReport.isMessage]); shown folded to a line,
-     * under its card.
+     * under its card. [plasmaNote]: another of PlasmaLLM's messages to the agent, its warnings,
+     * shown folded to a line too.
      */
     data class User(
         override val key: Long,
@@ -53,6 +55,7 @@ sealed interface ChatItem {
         val steered: Boolean = false,
         val waiting: Boolean = false,
         val blastTold: Boolean = false,
+        val plasmaNote: PlasmaNote? = null,
     ) : ChatItem
 
     data class Agent(

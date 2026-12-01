@@ -296,6 +296,22 @@ object PlasmaLlm {
     }
 }
 
+
+/**
+ * PlasmaLLM's own messages to the agent that devices fold to one line, as PlasmaLLM's window
+ * does, known by how they start ([prefix]), with the window's line for each ([title]). Its
+ * warnings (PlasmaLLM's item 45): the chat's context, and the Claude plan's 5-hour session or
+ * week, past 80%. They usually go in while the agent works, steered, but they aren't the user's.
+ */
+enum class PlasmaNote(val prefix: String, val title: String) {
+    CONTEXT("[From Plasma LLM] This chat's context is at about ", "Plasma LLM told the agent this chat is getting full"),
+    PLAN("[From Plasma LLM] The Claude plan's ", "Plasma LLM told the agent about the Claude plan's use"),
+    ;
+
+    companion object {
+        fun of(text: String): PlasmaNote? = entries.firstOrNull { text.startsWith(it.prefix) }
+    }
+}
 /**
  * Where a shortened history stands (protocol 22): [earlier] messages come before the first one
  * shown, and [before] is the cursor that asks for them (only echoed back, never read). [total]:

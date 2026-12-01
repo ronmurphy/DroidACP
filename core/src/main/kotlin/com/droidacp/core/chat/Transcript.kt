@@ -5,6 +5,7 @@ import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.Plan
 import com.droidacp.core.acp.PlasmaLlm
+import com.droidacp.core.acp.PlasmaNote
 import com.droidacp.core.acp.SessionUpdate
 import com.droidacp.core.acp.ToolCall
 import com.droidacp.core.acp.ToolCallPatch
@@ -183,11 +184,13 @@ object Transcript {
                 is ContentBlock.Text -> last.copy(text = last.text + content.text)
                 else -> last.copy(attachments = last.attachments + content)
             }
-            // One marked chunk marks the whole message. blast_radius's is known by its start, which
-            // may come in more than one chunk.
+            // One marked chunk marks the whole message. blast_radius's, and PlasmaLLM's warnings, are
+            // known by their start, which may come in more than one chunk.
             val blastTold = last.blastTold || (state.plasmaLlm != null && BlastReport.isMessage(updated.text))
+            val plasmaNote = last.plasmaNote ?: state.plasmaLlm?.let { PlasmaNote.of(updated.text) }
             return state.copy(
-                items = state.items.dropLast(1) + updated.copy(remote = last.remote || remote, steered = last.steered || steered, blastTold = blastTold),
+                items = state.items.dropLast(1) +
+                    updated.copy(remote = last.remote || remote, steered = last.steered || steered, blastTold = blastTold, plasmaNote = plasmaNote),
             )
         }
         val item = when (content) {
@@ -199,6 +202,7 @@ object Transcript {
                 agentNote = state.plasmaLlm != null && PlasmaLlm.isAgentNote(content.text),
                 steered = steered,
                 blastTold = state.plasmaLlm != null && BlastReport.isMessage(content.text),
+                plasmaNote = state.plasmaLlm?.let { PlasmaNote.of(content.text) },
             )
             else -> ChatItem.User(state.nextKey, "", listOf(content), messageId, remote, steered = steered)
         }

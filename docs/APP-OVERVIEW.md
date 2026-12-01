@@ -533,6 +533,14 @@ changes go through it, with a version bump. DroidACP's side:
     (`BlastReport.fromMessage`, `ChatView.toldCards`), with "Not a problem" only from 24,
     by the key PlasmaLLM documents (file, name and reason). Tests: `BlastTest`, and two
     in `PlasmaLlmTest`.
+- **PlasmaLLM's warnings** (its item 45): at 80% of the chat's compaction point, or of the
+  Claude plan's 5-hour session or week, PlasmaLLM tells the agent, usually steered into its
+  turn. `PlasmaNote` knows them by how they start (`[From Plasma LLM] This chat's context
+  is at about `, `[From Plasma LLM] The Claude plan's `), `ChatItem.User.plasmaNote` marks
+  them (also when the start comes in pieces), and `ToldFold` (ui/BlastCard.kt, shared with
+  blast_radius's message) folds them to the window's line, in both views, never as a purple
+  "You – while it worked". The widget shows the same line. Text matching only, so any
+  PlasmaLLM. Tests: `PlasmaNoteTest`.
 
   Steered chunks from PlasmaLLM (`_meta.plasmallm.steered`, live and in the
   history) are shown the same way (`UserMessageChunk.steered`). Without PlasmaLLM,
