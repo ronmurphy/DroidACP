@@ -110,8 +110,11 @@ and the next tap stops it; then the button is Send again, and a long press picks
 microphone again to say more. `Dictation` (`ui/Voice.kt`) uses Android's `SpeechRecognizer`
 in the app (RECORD_AUDIO, asked at the first tap) and listens again after each pause, so a
 long message can be said in parts; six quiet stretches in a row (about half a minute) end
-it. What's heard so far shows above the box (`ListeningLine`), and each final part goes at
-the end of the box's text. Without a recognizer, or with the permission refused, Android's
+it. On Android 13 and later it asks for punctuation and capitals (`EXTRA_ENABLE_FORMATTING`,
+which Google's recognizer gives only with `EXTRA_PREFER_OFFLINE`); a language error then
+means no on-device pack, and it listens the plain way. What's heard so far shows above the
+box (`ListeningLine`), and each final part goes at the end of the box's text
+(`Dictated.join`, in core: a capital where a sentence starts; tests in `DictatedTest`). Without a recognizer, or with the permission refused, Android's
 own speech screen (`RecognizerIntent`) takes one message instead.
 
 Each agent message (not while it's coming in) ends with a speaker button (`AgentMessage`'s

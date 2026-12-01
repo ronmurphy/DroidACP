@@ -90,6 +90,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.droidacp.core.chat.ChatState
+import com.droidacp.core.chat.Dictated
 import com.droidacp.core.chat.UsageInfo
 import kotlinx.coroutines.delay
 
@@ -144,8 +145,7 @@ fun Composer(
     val context = LocalContext.current
     var micMode by rememberSaveable { mutableStateOf(false) }
     val addHeard = { heard: String ->
-        val before = field.text.trimEnd()
-        val text = if (before.isEmpty()) heard else "$before $heard"
+        val text = Dictated.join(field.text, heard)
         field = TextFieldValue(text, TextRange(text.length))
     }
     val dictation = remember {

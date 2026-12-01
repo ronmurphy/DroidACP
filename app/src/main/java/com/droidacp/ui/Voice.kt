@@ -2,6 +2,7 @@ package com.droidacp.ui
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -122,6 +123,11 @@ class Dictation(context: Context, private val onText: (String) -> Unit, private 
     private var stopping = false
     private var quiet = 0
 
+    // Punctuation and capitals from the recognizer (Android 13 and later). Google's gives them
+    // only on the device, so it's asked to listen there; a device without the language pack
+    // answers with a language error, and then it listens the plain way, as before.
+    private var formatting = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
     var listening by mutableStateOf(false)
         private set
 
@@ -160,10 +166,17 @@ class Dictation(context: Context, private val onText: (String) -> Unit, private 
         partial = ""
     }
 
-    private fun intent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+    private fun intent(): Intent {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        if (formatting && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+        }
+        return intent
+    }
 
     private fun again() {
         if (!listening || stopping) return
@@ -224,6 +237,14 @@ class Dictation(context: Context, private val onText: (String) -> Unit, private 
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
                     end("Speech recognition couldn't reach its service. Check the connection and try again.")
                 SpeechRecognizer.ERROR_AUDIO -> end("The microphone couldn't be used. Another app may be using it.")
+                // No on-device language pack for the punctuation: listen the plain way.
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE, SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT ->
+                    if (formatting && !stopping) {
+                        formatting = false
+                        again()
+                    } else {
+                        end("Speech recognition doesn't have this language.")
+                    }
                 else -> end("Speech recognition stopped (error $error).")
             }
         }
