@@ -178,6 +178,9 @@ fun SessionSettingsSheet(
                 Text("For every agent on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            SectionTitle("Read aloud")
+            ReadAloudSection()
+
             if (state.modes.isNotEmpty() && !state.hasModeConfigOption) {
                 SectionTitle("Mode")
                 for (mode in state.modes) {

@@ -123,6 +123,16 @@ while it reads stops it. `SpeakableText` (core) skips code blocks and Markdown's
 cuts long text into pieces the voice takes (`chunks`); tests in `SpeakableTextTest`. The
 icons (`ui/VoiceIcons.kt`) are Material's paths, since the app has only the core icon set.
 
+The voice and speed are chosen in Session settings › Read aloud (`ReadAloudSection` in
+`ui/VoicePicker.kt`), for every agent on the device: SharedPreferences `read_aloud`
+(`ReadAloudPrefs`: the voice's name, its label, the speed from 0.5 to 2 in quarter steps).
+`ReadAloud` applies them each time it starts a message, and falls back to Android's default
+voice if the chosen one is gone. The list (`VoiceSampler.choices`) has the installed voices
+in the device's language, grouped by accent with the device's own country first; Google's
+"-local" and "-network" copies of one voice show as one row, the on-device one when there is
+one. Picking a voice, or letting go of the slider, plays a sample with the sheet's own
+`TextToSpeech`.
+
 ### The home-screen widget
 
 `app/.../widget/`. A launcher draws widgets from RemoteViews, so no Compose and no
@@ -858,7 +868,7 @@ Roughly in order of value:
 | Picking a transport per agent | `app/.../DroidAcpApp.kt` (`transportFactory`) |
 | The add/edit agent form | `app/.../ui/ProfilesScreen.kt`, `FolderPicker.kt` |
 | The message box, 🛑 and the context bar | `app/.../ui/Composer.kt` |
-| The microphone and "Read aloud" | `app/.../ui/Voice.kt`, `VoiceIcons.kt`, `core/.../chat/SpeakableText.kt` |
+| The microphone and "Read aloud" | `app/.../ui/Voice.kt`, `VoicePicker.kt` (the voice and speed), `VoiceIcons.kt`, `core/.../chat/SpeakableText.kt` |
 | Pictures full screen, zoomable; Save and Share | `app/.../ui/ImageViewer.kt`, `PictureActions.kt`, `core/.../chat/PictureFile.kt` |
 | The Pixel People | `core/.../people/` and `sprites.txt`, `app/.../ui/PeopleStrip.kt`, `tools/pixelpeople/preview.py` (see `docs/PIXEL-PEOPLE.md`) |
 | Colours and typography | `app/.../ui/Theme.kt`, `app/src/main/res/values/colors.xml` |
