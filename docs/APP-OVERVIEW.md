@@ -581,7 +581,10 @@ changes go through it, with a version bump. DroidACP's side:
   is at about `, `[From Plasma LLM] The Claude plan's `), `ChatItem.User.plasmaNote` marks
   them (also when the start comes in pieces), and `ToldFold` (ui/BlastCard.kt, shared with
   blast_radius's message) folds them to the window's line, in both views, never as a purple
-  "You – while it worked". The widget shows the same line. Text matching only, so any
+  "You – while it worked". `PlasmaNote.title` builds that line from the numbers in the text,
+  as the window's `usageFacts` does (the user's choice D, 2026-12-01): "Plasma LLM told the
+  agent: this chat is 84% full · the plan's 5-hour session is at 85%", the chat's first,
+  then each plan window; "…about its usage" if none is found. The widget shows the same line. Text matching only, so any
   PlasmaLLM. Tests: `PlasmaNoteTest`.
 
   Steered chunks from PlasmaLLM (`_meta.plasmallm.steered`, live and in the

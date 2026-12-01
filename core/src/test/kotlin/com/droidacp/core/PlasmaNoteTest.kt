@@ -35,8 +35,6 @@ class PlasmaNoteTest {
     fun theWarningsAreKnownByHowTheyStart() {
         assertEquals(PlasmaNote.CONTEXT, PlasmaNote.of(context))
         assertEquals(PlasmaNote.PLAN, PlasmaNote.of(plan))
-        assertEquals("Plasma LLM told the agent this chat is getting full", PlasmaNote.CONTEXT.title)
-        assertEquals("Plasma LLM told the agent about the Claude plan's use", PlasmaNote.PLAN.title)
         assertNull(PlasmaNote.of("This chat's context is at about 199k tokens"), "the user's own words")
         assertNull(PlasmaNote.of("[From Plasma LLM] Plasma LLM checks what each of your turns changed (blast_radius)"), "blast_radius's has its own")
     }
@@ -49,9 +47,27 @@ class PlasmaNoteTest {
         assertEquals(PlasmaNote.PLAN, second.plasmaNote)
         for (developer in listOf(true, false)) assertEquals(state.items, ChatView.shown(state, developer))
         assertEquals(
-            listOf(ChatDigest.Row(ChatDigest.Kind.Note, PlasmaNote.CONTEXT.title), ChatDigest.Row(ChatDigest.Kind.Note, PlasmaNote.PLAN.title)),
+            listOf(
+                ChatDigest.Row(ChatDigest.Kind.Note, "Plasma LLM told the agent: this chat is 80% full"),
+                ChatDigest.Row(ChatDigest.Kind.Note, "Plasma LLM told the agent: the plan's 5-hour session is at 81%"),
+            ),
             ChatDigest.rows(state.items),
         )
+    }
+
+    @Test
+    fun itsLineSaysTheNumbers() {
+        // PlasmaLLM's choice D (2026-12-01): the facts, the chat's first, as its window shows them.
+        assertEquals("Plasma LLM told the agent: this chat is 80% full", PlasmaNote.title(context))
+        assertEquals("Plasma LLM told the agent: the plan's 5-hour session is at 81%", PlasmaNote.title(plan))
+        // Both due at once: one message, the context's part first, the plan's after it.
+        val both = context + " The Claude plan's week is at 85%, past 80%: finish the step you're on and save where you are."
+        assertEquals(PlasmaNote.CONTEXT, PlasmaNote.of(both))
+        assertEquals("Plasma LLM told the agent: this chat is 80% full · the plan's week is at 85%", PlasmaNote.title(both))
+        val twoWindows = plan + " The Claude plan's week is at 90%, past 80%."
+        assertEquals("Plasma LLM told the agent: the plan's 5-hour session is at 81% · the plan's week is at 90%", PlasmaNote.title(twoWindows))
+        // Should the wording change, the line still says what it is.
+        assertEquals("Plasma LLM told the agent about its usage", PlasmaNote.title("[From Plasma LLM] This chat's context is nearly full."))
     }
 
     @Test
