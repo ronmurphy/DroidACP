@@ -1,5 +1,7 @@
 package com.droidacp.ui
 
+import android.content.Context
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import android.Manifest
@@ -42,18 +44,25 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RichTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,7 +105,7 @@ import kotlinx.coroutines.delay
 
 /**
  * The message box at the bottom: the tablet bar, slash-command suggestions, then one rounded
- * box holding attachments, + (attach), the text, 🛑 while the agent works, and send or stop;
+ * box holding attachments, + (attach), the text, and one button (send, the microphone or stop);
  * under it, a thin bar of the context used. Mode, model and effort are in the chat's settings
  * (the gear).
  */
@@ -269,7 +278,7 @@ fun Composer(
     }
 }
 
-/** The rounded box: attachments above; +, the text, 🛑 while the agent works, and send or stop. */
+/** The rounded box: attachments above; +, the text, and the one button ([ActionButton]). */
 @Composable
 private fun MessageBox(
     state: ChatState,
@@ -354,115 +363,172 @@ private fun MessageBox(
                             }
                         },
                 )
-                if (state.canHalt) {
-                    HaltButton(actions::halt)
-                    Spacer(Modifier.width(4.dp))
-                }
-                if (state.busy) {
-                    FilledTonalIconButton(
-                        onClick = actions::cancel,
-                        modifier = Modifier.padding(bottom = 4.dp, end = 4.dp),
-                    ) {
-                        // A square: stop the agent's reply.
-                        Box(
-                            Modifier
-                                .size(14.dp)
-                                .background(MaterialTheme.colorScheme.onSecondaryContainer, RoundedCornerShape(3.dp))
-                                .semantics { contentDescription = "Stop the agent's reply" },
-                        )
-                    }
-                }
-                // Send while the agent works too, where the message can go into its turn: Stop
-                // is then a button of its own, beside it.
-                if (!state.busy || state.takesMessagesWhileBusy) {
-                    SendButton(mic, listening, canSend, state.canChat, onSend, onRecord, onMic)
-                }
+                ActionButton(
+                    face = when {
+                        listening -> Face.Recording
+                        // canSend is false during a turn that can't take a message.
+                        state.busy -> if (canSend) Face.Send else Face.Stop
+                        mic -> Face.Mic
+                        else -> Face.Send
+                    },
+                    working = state.busy,
+                    canSend = canSend,
+                    canChat = state.canChat,
+                    canHalt = state.canHalt,
+                    steers = state.takesMessagesWhileBusy,
+                    mic = mic,
+                    onSend = onSend,
+                    onStop = actions::cancel,
+                    onHalt = actions::halt,
+                    onRecord = onRecord,
+                    onMic = onMic,
+                )
             }
         }
     }
 }
 
+/** What the one button shows and does on a tap. */
+private enum class Face { Send, Mic, Recording, Stop }
+
 /**
- * Send, or the microphone ([mic]), as a long press picks from a small menu. A tap sends, or
- * starts recording; while it records ([listening]) it's a red stop, and a tap stops it.
+ * The one button at the end of the box (the user's design, 2026-12-01). Waiting for the user:
+ * Send, or the microphone, as a long press picks from a small menu. Recording: red, and a tap
+ * stops it. While the agent works ([working]): Stop with the box empty, Send once there's
+ * something to send into its turn; a long press then offers Stop the reply, Halt (stop it and
+ * put the tablet on hold, only there, so it's never pressed by accident) and Record a message.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun SendButton(
-    mic: Boolean,
-    listening: Boolean,
+private fun ActionButton(
+    face: Face,
+    working: Boolean,
     canSend: Boolean,
     canChat: Boolean,
+    /** Halt is offered: a PlasmaLLM chat whose agent may use a tablet ([ChatState.canHalt]). */
+    canHalt: Boolean,
+    /** A message can go into the agent's turn ([ChatState.takesMessagesWhileBusy]). */
+    steers: Boolean,
+    mic: Boolean,
     onSend: () -> Unit,
+    onStop: () -> Unit,
+    onHalt: () -> Unit,
     onRecord: () -> Unit,
     onMic: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    var menu by remember { mutableStateOf(false) }
-    val active = listening || if (mic) canChat else canSend
-    Box(Modifier.padding(bottom = 4.dp, end = 4.dp)) {
-        Surface(
-            shape = CircleShape,
-            color = when {
-                listening -> colors.error
-                active -> colors.primary
-                else -> colors.onSurface.copy(alpha = 0.12f)
+    val context = LocalContext.current
+    // When this face appeared: a tap on Stop just after it is a second tap meant for Send (a
+    // double tap, or a slow screen), so it doesn't stop the turn that was just started.
+    val shownAt = remember(face) { SystemClock.uptimeMillis() }
+    // The tip that points at the long press, until it's acknowledged once on this device.
+    var tipSeen by remember { mutableStateOf(HoldTip.seen(context)) }
+    val tipState = rememberTooltipState(isPersistent = true)
+    val tipWanted = working && canHalt && !tipSeen
+    // Shown while wanted; leaving the effect (the turn ends) closes it.
+    LaunchedEffect(tipWanted) { if (tipWanted) tipState.show() }
+    val acknowledge = {
+        tipSeen = true
+        HoldTip.markSeen(context)
+    }
+    // The menu a long press opened: the agent's (while it works) or Send / Microphone.
+    var menu by remember { mutableStateOf<Boolean?>(null) }
+    val workingMenu = menu == true
+    // The turn ended with its menu open: Stop and Halt no longer apply.
+    LaunchedEffect(working) { if (!working && workingMenu) menu = null }
+    val active = when (face) {
+        Face.Recording, Face.Stop -> true
+        Face.Mic -> canChat
+        Face.Send -> canSend
+    }
+    val label = when (face) {
+        Face.Send -> "Send"
+        Face.Mic -> "Record a message"
+        Face.Recording -> "Stop recording"
+        Face.Stop -> "Stop the agent's reply"
+    }
+    // 8 dp below: its middle lines up with +'s, on one line or the last of several.
+    Box(Modifier.padding(bottom = 8.dp, end = 4.dp)) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberRichTooltipPositionProvider(),
+            tooltip = {
+                RichTooltip(
+                    title = { Text("Hold for more") },
+                    action = { TextButton(onClick = acknowledge) { Text("Got it") } },
+                    caretSize = TooltipDefaults.caretSize,
+                ) { Text("While the agent works, hold this button to Stop the reply, Halt (stop it and hold the tablet) or Record a message.") }
             },
-            contentColor = when {
-                listening -> colors.onError
-                active -> colors.onPrimary
-                else -> colors.onSurface.copy(alpha = 0.38f)
-            },
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .combinedClickable(
-                    enabled = canChat || listening,
-                    role = Role.Button,
-                    onClickLabel = when {
-                        listening -> "Stop recording"
-                        mic -> "Record a message"
-                        else -> "Send"
-                    },
-                    onLongClickLabel = "Choose send or microphone",
-                    onLongClick = {
-                        if (!listening) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menu = true
-                        }
-                    },
-                    onClick = {
-                        when {
-                            listening || mic -> onRecord()
-                            canSend -> onSend()
-                        }
-                    },
-                ),
+            state = tipState,
+            focusable = false,
+            enableUserInput = false,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    when {
-                        listening -> VoiceIcons.Stop
-                        mic -> VoiceIcons.Mic
-                        else -> Icons.AutoMirrored.Filled.Send
-                    },
-                    contentDescription = when {
-                        listening -> "Stop recording"
-                        mic -> "Record a message"
-                        else -> "Send"
-                    },
-                )
+            Surface(
+                shape = CircleShape,
+                color = when {
+                    face == Face.Recording -> colors.error
+                    active -> colors.primary
+                    else -> colors.onSurface.copy(alpha = 0.12f)
+                },
+                contentColor = when {
+                    face == Face.Recording -> colors.onError
+                    active -> colors.onPrimary
+                    else -> colors.onSurface.copy(alpha = 0.38f)
+                },
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .combinedClickable(
+                        enabled = canChat || working || face == Face.Recording,
+                        role = Role.Button,
+                        onClickLabel = label,
+                        onLongClickLabel = if (working) "Stop, halt or record" else "Choose send or microphone",
+                        onLongClick = {
+                            if (face != Face.Recording) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menu = working
+                                if (working && !tipSeen) acknowledge() // found it
+                            }
+                        },
+                        onClick = {
+                            when (face) {
+                                Face.Recording, Face.Mic -> onRecord()
+                                Face.Stop -> if (SystemClock.uptimeMillis() - shownAt >= STOP_GUARD_MS) onStop()
+                                Face.Send -> if (canSend) onSend()
+                            }
+                        },
+                    ),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    // A ring turning inside it while the agent works, whatever it shows: Send then
+                    // goes into the turn, and Stop is a long press away.
+                    if (working && face != Face.Recording) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(34.dp),
+                            color = LocalContentColor.current.copy(alpha = 0.55f),
+                            strokeWidth = 2.dp,
+                            trackColor = Color.Transparent,
+                        )
+                    }
+                    Icon(
+                        when (face) {
+                            Face.Recording, Face.Stop -> VoiceIcons.Stop
+                            Face.Mic -> VoiceIcons.Mic
+                            Face.Send -> Icons.AutoMirrored.Filled.Send
+                        },
+                        contentDescription = label,
+                    )
+                }
             }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenu(expanded = menu == false, onDismissRequest = { menu = null }) {
             DropdownMenuItem(
                 text = { Text("Send") },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
                 trailingIcon = { if (!mic) Icon(Icons.Default.Check, contentDescription = "Chosen") },
                 onClick = {
                     onMic(false)
-                    menu = false
+                    menu = null
                 },
             )
             DropdownMenuItem(
@@ -471,10 +537,62 @@ private fun SendButton(
                 trailingIcon = { if (mic) Icon(Icons.Default.Check, contentDescription = "Chosen") },
                 onClick = {
                     onMic(true)
-                    menu = false
+                    menu = null
                 },
             )
         }
+        DropdownMenu(expanded = workingMenu && working, onDismissRequest = { menu = null }) {
+            DropdownMenuItem(
+                text = { Text("Stop the reply") },
+                leadingIcon = { Icon(VoiceIcons.Stop, contentDescription = null) },
+                onClick = {
+                    menu = null
+                    onStop()
+                },
+            )
+            if (canHalt) {
+                DropdownMenuItem(
+                    text = { MenuText("Halt", "Stop it and hold the tablet. Sending 🛑 does it too.", colors.error) },
+                    leadingIcon = { Text("🛑", fontSize = 18.sp) },
+                    onClick = {
+                        menu = null
+                        onHalt()
+                    },
+                )
+            }
+            if (canChat) {
+                DropdownMenuItem(
+                    text = { MenuText("Record a message", if (steers) "Say something into its turn" else "Into the box, to send when it's done") },
+                    leadingIcon = { Icon(VoiceIcons.Mic, contentDescription = null) },
+                    onClick = {
+                        menu = null
+                        onRecord()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** Taps on Stop this soon after it appears are ignored (see [ActionButton]). */
+private const val STOP_GUARD_MS = 600L
+
+/** The one-time tip about the button's long press while the agent works, per device. */
+private object HoldTip {
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences("tips", Context.MODE_PRIVATE)
+
+    fun seen(context: Context): Boolean = prefs(context).getBoolean("hold_for_more", false)
+
+    fun markSeen(context: Context) {
+        prefs(context).edit().putBoolean("hold_for_more", true).apply()
+    }
+}
+
+@Composable
+private fun MenuText(title: String, detail: String, color: Color = Color.Unspecified) {
+    Column {
+        Text(title, color = color)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -501,18 +619,6 @@ private fun ListeningLine(partial: String) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-/** 🛑 while the agent works (plan D22): stop it, and put the tablet on hold, from any device. */
-@Composable
-private fun HaltButton(onHalt: () -> Unit) {
-    FilledTonalIconButton(
-        onClick = onHalt,
-        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        modifier = Modifier
-            .padding(bottom = 4.dp)
-            .semantics { contentDescription = "Halt: stop the agent and put the tablet on hold" },
-    ) { Text("🛑", fontSize = 18.sp) }
 }
 
 @Composable
