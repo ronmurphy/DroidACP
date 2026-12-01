@@ -299,17 +299,34 @@ object PlasmaLlm {
 
 /**
  * PlasmaLLM's own messages to the agent that devices fold to one line, as PlasmaLLM's window
- * does, known by how they start ([prefix]), with the window's line for each ([title]). Its
- * warnings (PlasmaLLM's item 45): the chat's context, and the Claude plan's 5-hour session or
- * week, past 80%. They usually go in while the agent works, steered, but they aren't the user's.
+ * does, known by how they start ([prefix]), with the window's line ([title]). Its warnings
+ * (PlasmaLLM's item 45): the chat's context, and the Claude plan's 5-hour session or week, past
+ * 80%. They usually go in while the agent works, steered, but they aren't the user's.
  */
-enum class PlasmaNote(val prefix: String, val title: String) {
-    CONTEXT("[From Plasma LLM] This chat's context is at about ", "Plasma LLM told the agent this chat is getting full"),
-    PLAN("[From Plasma LLM] The Claude plan's ", "Plasma LLM told the agent about the Claude plan's use"),
+enum class PlasmaNote(val prefix: String) {
+    CONTEXT("[From Plasma LLM] This chat's context is at about "),
+    PLAN("[From Plasma LLM] The Claude plan's "),
     ;
 
     companion object {
+        // As PlasmaLLM's window reads them (usageFacts in its utils.js).
+        private val chatShare = Regex("This chat's context is at about \\S+ tokens, (\\d+)% of the way to ")
+        private val planShare = Regex("The Claude plan's (.+?) is at (\\d+)%")
+
         fun of(text: String): PlasmaNote? = entries.firstOrNull { text.startsWith(it.prefix) }
+
+        /**
+         * The folded line for a warning's [text], as PlasmaLLM's window has it: the chat's share,
+         * then each of the plan's windows, so both show when one message has both ("Plasma LLM
+         * told the agent: this chat is 84% full · the plan's 5-hour session is at 85%").
+         */
+        fun title(text: String): String {
+            val facts = buildList {
+                chatShare.find(text)?.let { add("this chat is ${it.groupValues[1]}% full") }
+                planShare.findAll(text).forEach { add("the plan's ${it.groupValues[1]} is at ${it.groupValues[2]}%") }
+            }
+            return if (facts.isEmpty()) "Plasma LLM told the agent about its usage" else "Plasma LLM told the agent: " + facts.joinToString(" · ")
+        }
     }
 }
 /**

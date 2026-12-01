@@ -76,6 +76,7 @@ import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PlasmaLlm
+import com.droidacp.core.acp.PlasmaNote
 import com.droidacp.core.chat.ChatBookmarks
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
@@ -587,7 +588,7 @@ private fun MessageList(
                     val note = item.plasmaNote
                     when {
                         item.blastTold -> BlastToldView(item, toldCards[item.key], state.blastMarks, onMark)
-                        note != null -> ToldFold(item, note.title)
+                        note != null -> ToldFold(item, PlasmaNote.title(item.text))
                         else -> UserBubble(item)
                     }
                 }
