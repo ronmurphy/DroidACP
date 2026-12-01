@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The chat's microphone (the Send button's other mode): speech to text, asked at its first use. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Keeps the agent connection alive while you switch to other apps. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -41,6 +43,13 @@
         <!-- Speech input for the widget's quick-ask box. -->
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <!-- The chat's microphone, listening in the app, and its "Read aloud" voice. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
