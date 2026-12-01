@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -550,6 +551,10 @@ private fun MessageList(
     val shown = ChatView.shown(state, developer)
     // blast_radius's cards read from PlasmaLLM's messages to the agent, where it sent none itself.
     val toldCards = remember(state.items) { ChatView.toldCards(state.items) }
+    // Each agent message's "Read aloud", one at a time, with Android's own voice.
+    val context = LocalContext.current
+    val reader = remember { ReadAloud(context) { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+    DisposableEffect(Unit) { onDispose { reader.shutdown() } }
     val earlierRow = state.history?.more == true
     // Earlier messages go above (protocol 22): the message that was first stays in view, with
     // a little of the new ones above it, instead of the list jumping to the oldest.
@@ -586,7 +591,11 @@ private fun MessageList(
                         else -> UserBubble(item)
                     }
                 }
-                is ChatItem.Agent -> AgentMessage(item)
+                is ChatItem.Agent -> {
+                    // Not while it's still coming in.
+                    val live = state.busy && item === state.items.lastOrNull()
+                    AgentMessage(item, reading = reader.speaking == item.key, onRead = if (live) null else ({ reader.toggle(item.key, item.text) }))
+                }
                 is ChatItem.Thought -> ThoughtView(item, live = state.busy && item === state.items.lastOrNull())
                 is ChatItem.Tool -> if (developer) {
                     ToolCallCard(

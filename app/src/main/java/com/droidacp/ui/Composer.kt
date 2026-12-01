@@ -2,7 +2,17 @@ package com.droidacp.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import android.Manifest
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,12 +35,15 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +55,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +76,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -118,6 +135,49 @@ fun Composer(
             } catch (e: IllegalStateException) {
                 // Text field not on screen yet; nothing to focus.
             }
+        }
+    }
+
+    // The Send button's other mode, picked with a long press: the microphone, for one recording
+    // (a tap starts it, the next stops it); then it's Send again, and a long press picks the
+    // microphone again to say more.
+    val context = LocalContext.current
+    var micMode by rememberSaveable { mutableStateOf(false) }
+    val addHeard = { heard: String ->
+        val before = field.text.trimEnd()
+        val text = if (before.isEmpty()) heard else "$before $heard"
+        field = TextFieldValue(text, TextRange(text.length))
+    }
+    val dictation = remember {
+        Dictation(context, onText = { addHeard(it) }, onEnd = { problem ->
+            micMode = false
+            if (problem != null) Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+        })
+    }
+    DisposableEffect(Unit) { onDispose { dictation.destroy() } }
+    // Android's own speech screen, where the app can't listen itself or may not use the microphone.
+    val speechScreen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (result.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) addHeard(heard.trim())
+        micMode = false
+    }
+    val listenOnScreen = {
+        try {
+            speechScreen.launch(Dictation.screenIntent())
+        } catch (e: ActivityNotFoundException) {
+            micMode = false
+            Toast.makeText(context, "This device has no speech recognition.", Toast.LENGTH_LONG).show()
+        }
+    }
+    val askMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) dictation.start() else listenOnScreen()
+    }
+    val record = {
+        when {
+            dictation.listening -> dictation.stop()
+            !Dictation.available(context) -> listenOnScreen()
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> dictation.start()
+            else -> askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -187,6 +247,7 @@ fun Composer(
                     }
                 }
 
+                if (dictation.listening) ListeningLine(dictation.partial)
                 MessageBox(
                     state = state,
                     actions = actions,
@@ -196,6 +257,10 @@ fun Composer(
                     canSend = canSend,
                     onSend = send,
                     focusRequester = focusRequester,
+                    mic = micMode,
+                    listening = dictation.listening,
+                    onRecord = record,
+                    onMic = { micMode = it },
                 )
 
                 ContextBar(state.usage.takeIf { state.canChat }, onOpenContext)
@@ -215,6 +280,10 @@ private fun MessageBox(
     canSend: Boolean,
     onSend: () -> Unit,
     focusRequester: FocusRequester,
+    mic: Boolean,
+    listening: Boolean,
+    onRecord: () -> Unit,
+    onMic: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
@@ -306,16 +375,131 @@ private fun MessageBox(
                 // Send while the agent works too, where the message can go into its turn: Stop
                 // is then a button of its own, beside it.
                 if (!state.busy || state.takesMessagesWhileBusy) {
-                    FilledIconButton(
-                        onClick = onSend,
-                        enabled = canSend,
-                        modifier = Modifier.padding(bottom = 4.dp, end = 4.dp),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
-                    }
+                    SendButton(mic, listening, canSend, state.canChat, onSend, onRecord, onMic)
                 }
             }
         }
+    }
+}
+
+/**
+ * Send, or the microphone ([mic]), as a long press picks from a small menu. A tap sends, or
+ * starts recording; while it records ([listening]) it's a red stop, and a tap stops it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SendButton(
+    mic: Boolean,
+    listening: Boolean,
+    canSend: Boolean,
+    canChat: Boolean,
+    onSend: () -> Unit,
+    onRecord: () -> Unit,
+    onMic: (Boolean) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    var menu by remember { mutableStateOf(false) }
+    val active = listening || if (mic) canChat else canSend
+    Box(Modifier.padding(bottom = 4.dp, end = 4.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = when {
+                listening -> colors.error
+                active -> colors.primary
+                else -> colors.onSurface.copy(alpha = 0.12f)
+            },
+            contentColor = when {
+                listening -> colors.onError
+                active -> colors.onPrimary
+                else -> colors.onSurface.copy(alpha = 0.38f)
+            },
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    enabled = canChat || listening,
+                    role = Role.Button,
+                    onClickLabel = when {
+                        listening -> "Stop recording"
+                        mic -> "Record a message"
+                        else -> "Send"
+                    },
+                    onLongClickLabel = "Choose send or microphone",
+                    onLongClick = {
+                        if (!listening) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            menu = true
+                        }
+                    },
+                    onClick = {
+                        when {
+                            listening || mic -> onRecord()
+                            canSend -> onSend()
+                        }
+                    },
+                ),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    when {
+                        listening -> VoiceIcons.Stop
+                        mic -> VoiceIcons.Mic
+                        else -> Icons.AutoMirrored.Filled.Send
+                    },
+                    contentDescription = when {
+                        listening -> "Stop recording"
+                        mic -> "Record a message"
+                        else -> "Send"
+                    },
+                )
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Send") },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
+                trailingIcon = { if (!mic) Icon(Icons.Default.Check, contentDescription = "Chosen") },
+                onClick = {
+                    onMic(false)
+                    menu = false
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Microphone") },
+                leadingIcon = { Icon(VoiceIcons.Mic, contentDescription = null) },
+                trailingIcon = { if (mic) Icon(Icons.Default.Check, contentDescription = "Chosen") },
+                onClick = {
+                    onMic(true)
+                    menu = false
+                },
+            )
+        }
+    }
+}
+
+/** Above the box while it records: a red dot, and what's being heard, before it's final. */
+@Composable
+private fun ListeningLine(partial: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .background(MaterialTheme.colorScheme.error, CircleShape),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            partial.ifBlank { "Listening… tap the red button to stop" },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

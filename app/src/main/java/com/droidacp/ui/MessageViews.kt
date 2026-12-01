@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -122,12 +125,23 @@ private val SteeredPurpleLight = Color(0xFFC39BD3)
 private val SteeredPurpleDeep = Color(0xFF6C3483)
 
 @Composable
-fun AgentMessage(item: ChatItem.Agent) {
+fun AgentMessage(item: ChatItem.Agent, reading: Boolean = false, onRead: (() -> Unit)? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         if (item.text.isNotEmpty()) {
             SelectionContainer { MarkdownText(item.text) }
         }
         for (attachment in item.attachments) AttachmentView(attachment)
+        // At its end, "Read aloud" (code skipped), or "Stop reading" while it reads.
+        if (onRead != null && item.text.isNotBlank()) {
+            IconButton(onClick = onRead, modifier = Modifier.offset(x = (-8).dp).size(36.dp)) {
+                Icon(
+                    if (reading) VoiceIcons.Stop else VoiceIcons.Speaker,
+                    contentDescription = if (reading) "Stop reading" else "Read aloud",
+                    tint = if (reading) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 

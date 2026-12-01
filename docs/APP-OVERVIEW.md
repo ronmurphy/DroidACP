@@ -102,6 +102,24 @@ The two DroidACP builds itself are in `core/.../theme/` and tested in `ThemeColo
   away from what it's shown on until WCAG's contrast holds: 4.5 to 1 for text, 3 for outlines
   and large text, checked for every agent and dozens of other colours, light and dark.
 
+### Voice: the microphone and "Read aloud"
+
+The user's design (2026-12-01). A long press on Send opens a small menu, Send or
+Microphone (`SendButton` in `ui/Composer.kt`). In microphone mode a tap starts recording
+and the next tap stops it; then the button is Send again, and a long press picks the
+microphone again to say more. `Dictation` (`ui/Voice.kt`) uses Android's `SpeechRecognizer`
+in the app (RECORD_AUDIO, asked at the first tap) and listens again after each pause, so a
+long message can be said in parts; six quiet stretches in a row (about half a minute) end
+it. What's heard so far shows above the box (`ListeningLine`), and each final part goes at
+the end of the box's text. Without a recognizer, or with the permission refused, Android's
+own speech screen (`RecognizerIntent`) takes one message instead.
+
+Each agent message (not while it's coming in) ends with a speaker button (`AgentMessage`'s
+`onRead`). `ReadAloud` reads it with Android's `TextToSpeech`, one message at a time; a tap
+while it reads stops it. `SpeakableText` (core) skips code blocks and Markdown's marks, and
+cuts long text into pieces the voice takes (`chunks`); tests in `SpeakableTextTest`. The
+icons (`ui/VoiceIcons.kt`) are Material's paths, since the app has only the core icon set.
+
 ### The home-screen widget
 
 `app/.../widget/`. A launcher draws widgets from RemoteViews, so no Compose and no
@@ -837,6 +855,7 @@ Roughly in order of value:
 | Picking a transport per agent | `app/.../DroidAcpApp.kt` (`transportFactory`) |
 | The add/edit agent form | `app/.../ui/ProfilesScreen.kt`, `FolderPicker.kt` |
 | The message box, 🛑 and the context bar | `app/.../ui/Composer.kt` |
+| The microphone and "Read aloud" | `app/.../ui/Voice.kt`, `VoiceIcons.kt`, `core/.../chat/SpeakableText.kt` |
 | Pictures full screen, zoomable; Save and Share | `app/.../ui/ImageViewer.kt`, `PictureActions.kt`, `core/.../chat/PictureFile.kt` |
 | The Pixel People | `core/.../people/` and `sprites.txt`, `app/.../ui/PeopleStrip.kt`, `tools/pixelpeople/preview.py` (see `docs/PIXEL-PEOPLE.md`) |
 | Colours and typography | `app/.../ui/Theme.kt`, `app/src/main/res/values/colors.xml` |
