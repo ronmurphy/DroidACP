@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -199,34 +201,45 @@ private fun CodeLines(first: Int, lines: List<String>, at: Int) {
  */
 @Composable
 fun BlastToldView(item: ChatItem.User, card: BlastReport?, marks: Map<String, Boolean>, onMark: ((String, Boolean) -> Unit)?) {
-    var expanded by rememberSaveable(item.key) { mutableStateOf(false) }
-    val color = MaterialTheme.colorScheme.onSurfaceVariant
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (card != null) BlastCard(card, marks, onMark)
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(onClickLabel = if (expanded) "Fold the message" else "Show the message") { expanded = !expanded }
-                .animateContentSize()
-                .padding(vertical = 4.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(ChatDigest.BLAST_TOLD, style = MaterialTheme.typography.labelLarge, color = color, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.width(4.dp))
-                Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null, tint = color)
-            }
-            if (expanded) {
-                SelectionContainer {
-                    Text(
-                        item.text.removePrefix("[From Plasma LLM] ").trim(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = color,
-                        modifier = Modifier.padding(start = 22.dp, top = 4.dp),
-                    )
-                }
+        ToldFold(item, ChatDigest.BLAST_TOLD, Icons.Default.Warning)
+    }
+}
+
+/**
+ * One of PlasmaLLM's own messages to the agent ([item]), folded to one line, [title], as the
+ * window folds it: blast_radius's, and its warnings about the chat's context and the Claude
+ * plan's use. Never a bubble of the user's, even when it went in while the agent worked. A tap
+ * opens the message, without its "[From Plasma LLM] ".
+ */
+@Composable
+fun ToldFold(item: ChatItem.User, title: String, icon: ImageVector = Icons.Outlined.Info) {
+    var expanded by rememberSaveable(item.key) { mutableStateOf(false) }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = if (expanded) "Fold the message" else "Show the message") { expanded = !expanded }
+            .animateContentSize()
+            .padding(vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(title, style = MaterialTheme.typography.labelLarge, color = color, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(4.dp))
+            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, contentDescription = null, tint = color)
+        }
+        if (expanded) {
+            SelectionContainer {
+                Text(
+                    item.text.removePrefix("[From Plasma LLM] ").trim(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = color,
+                    modifier = Modifier.padding(start = 22.dp, top = 4.dp),
+                )
             }
         }
     }

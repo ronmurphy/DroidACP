@@ -577,7 +577,15 @@ private fun MessageList(
         }
         items(shown, key = { it.key }) { item ->
             when (item) {
-                is ChatItem.User -> if (item.blastTold) BlastToldView(item, toldCards[item.key], state.blastMarks, onMark) else UserBubble(item)
+                is ChatItem.User -> {
+                    // PlasmaLLM's own messages to the agent fold to a line, as in its window.
+                    val note = item.plasmaNote
+                    when {
+                        item.blastTold -> BlastToldView(item, toldCards[item.key], state.blastMarks, onMark)
+                        note != null -> ToldFold(item, note.title)
+                        else -> UserBubble(item)
+                    }
+                }
                 is ChatItem.Agent -> AgentMessage(item)
                 is ChatItem.Thought -> ThoughtView(item, live = state.busy && item === state.items.lastOrNull())
                 is ChatItem.Tool -> if (developer) {
