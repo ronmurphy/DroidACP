@@ -104,8 +104,18 @@ The two DroidACP builds itself are in `core/.../theme/` and tested in `ThemeColo
 
 ### Voice: the microphone and "Read aloud"
 
-The user's design (2026-12-01). A long press on Send opens a small menu, Send or
-Microphone (`SendButton` in `ui/Composer.kt`). In microphone mode a tap starts recording
+The user's design (2026-12-01). The box has one button at its end (`ActionButton` in
+`ui/Composer.kt`), whose face (`Face`) is Send or the microphone while the agent waits,
+red while recording, and, while the agent works, Stop with the box empty or Send once
+there's something to send into its turn. A long press while it works opens a menu: Stop
+the reply, Halt (only where `canHalt`; nowhere else, so it's never pressed by accident)
+and Record a message. Otherwise a long press opens a small menu, Send or Microphone.
+While the agent works a ring turns inside the button, whatever its face. A tap on Stop
+within 600 ms of it appearing is ignored (`STOP_GUARD_MS`), so a double tap on Send
+doesn't stop the turn it started. The first time an agent works where Halt is offered, a
+tip (`TooltipBox`, `HoldTip` in the `tips` prefs) points at the long press until "Got it"
+or a long press, once per device. The button sits 8 dp above the box's bottom, so its
+middle lines up with +'s. In microphone mode a tap starts recording
 and the next tap stops it; then the button is Send again, and a long press picks the
 microphone again to say more. `Dictation` (`ui/Voice.kt`) uses Android's `SpeechRecognizer`
 in the app (RECORD_AUDIO, asked at the first tap) and listens again after each pause, so a
@@ -527,7 +537,8 @@ changes go through it, with a version bump. DroidACP's side:
   chat… 340 of 1,200 messages". An older PlasmaLLM is never asked. Tests:
   `ShorterHistoryTest` (a fake PlasmaLLM 22).
 - **A message while the agent works** (protocol 23, PlasmaLLM's item 41): while
-  `busy`, Send stays beside Stop (`ChatState.canSteer`), and `AgentController.steer`
+  `busy`, the box's button is Send once there's something to send (`ChatState.canSteer`;
+  Stop with the box empty), and `AgentController.steer`
   sends `_session/steering {sessionId, prompt}`. The message is shown at once as a
   steered bubble (`ChatItem.User.steered`, purple, "You – while it worked"), and
   the answer's outcome (`SteerOutcome`) says what became of it:
@@ -580,7 +591,7 @@ changes go through it, with a version bump. DroidACP's side:
   `_meta.steering.idleBehavior: "promptRequired"`, so it answers `injected` or
   `promptRequired`. A 🛑 typed during a turn goes to `halt()` (Stop, then the
   hold message) when the chat may use the tablet. An older PlasmaLLM, or (without
-  PlasmaLLM) an agent that doesn't offer steering, keeps Send hidden while it works. Tests: `SteeringTest`.
+  PlasmaLLM) an agent that doesn't offer steering, keeps the button on Stop while it works. Tests: `SteeringTest`.
 - `_plasmallm/state` naming another chat → load it (states with an empty
   `sessionId` are ignored). `_plasmallm/turn` started/ended → `ChatState.remoteTurn`
   and `busy` for turns sent elsewhere, plus the background notification.
@@ -699,12 +710,14 @@ reads only their envelope; TabDesk decides what's allowed.
   Claude's own turns), one in a turn not said to be a person's, a replayed one, or an
   agent's note. `ChatState.offersRemoteRelease` puts "Let the tablet go on…" in the menu
   of a device without the tablet; it sends `RELEASE_MESSAGE` after a confirm.
-- **🛑 in the message box** (plan D22). `ChatState.canHalt`: while a turn runs in a
-  PlasmaLLM chat whose `tabletTools` isn't off, on any device. `AgentController.halt()`
+- **Halt, in the box's button's menu** (plan D22; a button of its own until 0.1.134).
+  `ChatState.canHalt`: while a turn runs in a PlasmaLLM chat whose `tabletTools` isn't
+  off, on any device, a long press on the button offers it (`ActionButton` in
+  `ui/Composer.kt`), so it's never pressed by accident. `AgentController.halt()`
   holds this tablet at once if it offers one (`holdIfAsked`), cancels the turn, then sends
   `HALT_MESSAGE` (🛑) as soon as the chat is idle: PlasmaLLM refuses `session/prompt`
   while a turn runs (`busy`), so a phone can only reach the tablet after the turn. The
-  tablet's DroidACP holds on that message by D21. `halting` hides the button meanwhile;
+  tablet's DroidACP holds on that message by D21. `halting` hides Halt meanwhile;
   if the connection closes first, a note says the 🛑 wasn't sent.
 - **Approval elsewhere.** `_plasmallm/permission_elsewhere` marks a tool call as
   waiting for an answer on the phone or laptop (the tablet is the device being
@@ -867,7 +880,7 @@ Roughly in order of value:
 | The PlasmaLLM companion | `core/.../acp/PlasmaLlm.kt`, the `plasma` parts of `AgentController.kt` (+ `PlasmaLlmTest`) |
 | Picking a transport per agent | `app/.../DroidAcpApp.kt` (`transportFactory`) |
 | The add/edit agent form | `app/.../ui/ProfilesScreen.kt`, `FolderPicker.kt` |
-| The message box, 🛑 and the context bar | `app/.../ui/Composer.kt` |
+| The message box, its one button (Send, microphone, Stop, Halt) and the context bar | `app/.../ui/Composer.kt` |
 | The microphone and "Read aloud" | `app/.../ui/Voice.kt`, `VoicePicker.kt` (the voice and speed), `VoiceIcons.kt`, `core/.../chat/SpeakableText.kt` |
 | Pictures full screen, zoomable; Save and Share | `app/.../ui/ImageViewer.kt`, `PictureActions.kt`, `core/.../chat/PictureFile.kt` |
 | The Pixel People | `core/.../people/` and `sprites.txt`, `app/.../ui/PeopleStrip.kt`, `tools/pixelpeople/preview.py` (see `docs/PIXEL-PEOPLE.md`) |
