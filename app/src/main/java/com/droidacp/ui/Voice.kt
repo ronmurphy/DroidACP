@@ -82,6 +82,8 @@ class ReadAloud(context: Context, private val onProblem: (String) -> Unit) {
 
     private fun say(key: Long, text: String) {
         val engine = tts ?: return
+        // The voice and speed chosen in the settings, as they are now.
+        ReadAloudPrefs.apply(context, engine)
         val pieces = SpeakableText.chunks(text, TextToSpeech.getMaxSpeechInputLength() - 100)
         pieces.forEachIndexed { i, piece ->
             val id = if (i == pieces.lastIndex) "read-$key-end" else "read-$key-$i"
