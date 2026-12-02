@@ -961,6 +961,9 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
     @Volatile
     var tabletTools = true
 
+    /** The tabs `initialize` lists (protocol 8 on), as `_plasmallm/state` has them; none if null. */
+    var helloTabs: List<JsonObject>? = null
+
     /** Answers to requests this fake sent (mcp/message), by id. */
     private val answers = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<JsonObject>>()
 
@@ -1097,6 +1100,7 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
                                 put("cwd", openCwd)
                                 put("title", "Open chat")
                                 put("busy", runningTurn)
+                                helloTabs?.let { tabs -> put("tabs", buildJsonArray { tabs.forEach { add(it) } }) }
                             }
                         }
                     }

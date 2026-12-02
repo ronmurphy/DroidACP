@@ -6,11 +6,25 @@ import com.droidacp.core.acp.PlasmaHello
 import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.acp.PlasmaTab
 import com.droidacp.core.acp.SessionSetup
+import com.droidacp.core.chat.AgentController
+import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.ConnectionStatus
+import com.droidacp.core.chat.Profile
+import com.droidacp.core.chat.ProfileKind
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import com.droidacp.core.rpc.str
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -109,5 +123,58 @@ class OwnTabTest {
         assertNull(s.loadAgentFor("old-chat", "codex-acp"), "the tab's own agent")
         assertNull(s.loadAgentFor("c-chat", PlasmaLlm.CLAUDE), "a tab has it: following that tab")
         assertNull(state(PlasmaLlm.BLAST).loadAgentFor("old-chat", "codex-acp"), "before 25 the front tab is brought forward instead")
+    }
+
+    // --- Connecting again by hand goes back to the chat it showed (the user's wish, 2026-12-02) ---
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val hosts = CopyOnWriteArrayList<FakePlasmaLlm>()
+
+    @AfterTest
+    fun cleanUp() {
+        scope.cancel()
+        hosts.forEach { it.shutdownExecutor() }
+    }
+
+    private val laptop = Profile(name = "laptop", kind = ProfileKind.PlasmaLlm, url = "my-laptop", cwd = "")
+
+    /** The laptop shows chat-a in front; chat-b is in another tab. */
+    private fun controller(protocol: Int) = AgentController(scope, "test") { _, listener ->
+        FakePlasmaLlm(listener).apply {
+            this.protocol = protocol
+            helloTabs = listOf(
+                json("""{"tabId": "t-a", "sessionId": "chat-a", "cwd": "/home/me/project", "front": true, "busy": false, "devices": 1}"""),
+                json("""{"tabId": "t-b", "sessionId": "chat-b", "cwd": "/home/me/beta", "front": false, "busy": false, "devices": 0}"""),
+            )
+        }.also { hosts += it }
+    }
+
+    private suspend fun AgentController.opened(): ChatState = withTimeout(5_000) { state.first { it.canChat && it.sessionId != null } }
+
+    private suspend fun loaded(): String? = hosts.last().waitForRequests("session/load", 1).first().str("sessionId")
+
+    @Test
+    fun connectingByHandGoesBackToTheLastChatWhenATabHasIt() = runBlocking {
+        val c = controller(PlasmaLlm.OWN_TAB)
+        c.connect(laptop, resumeSessionId = "chat-b", resumeCwd = "/home/me/beta")
+        assertEquals("chat-b", loaded(), "its own tab's chat, not the laptop's front one")
+        assertTrue(c.opened().items.none { it is ChatItem.Note }, "nothing to explain")
+    }
+
+    @Test
+    fun aLastChatNoTabHasAnyMoreIsSaid() = runBlocking {
+        val c = controller(PlasmaLlm.OWN_TAB)
+        c.connect(laptop, resumeSessionId = "chat-closed")
+        assertEquals("chat-a", loaded(), "the front tab's, as on a first connect")
+        val note = withTimeout(5_000) { c.state.first { s -> s.items.any { it is ChatItem.Note } } }.items.filterIsInstance<ChatItem.Note>().single()
+        assertTrue("isn't in a tab on the computer any more" in note.text, note.text)
+    }
+
+    @Test
+    fun beforeProtocol25ConnectingJoinsTheFrontTab() = runBlocking {
+        val c = controller(PlasmaLlm.BLAST)
+        c.connect(laptop, resumeSessionId = "chat-b", resumeCwd = "/home/me/beta")
+        assertEquals("chat-a", loaded())
+        assertTrue(c.opened().items.none { it is ChatItem.Note })
     }
 }

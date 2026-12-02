@@ -320,6 +320,7 @@ fun ChatScreen(
                         breakRoom = state.offersBreak,
                         onOpen = { person -> switchChat(person.sessionId) { actions.openChat(person.sessionId, person.cwd) } },
                         onBreak = actions::setBreak,
+                        onClose = if (state.offersAgents) actions::closeTab else null,
                     )
                 }
                 Composer(
@@ -523,7 +524,7 @@ private fun subtitle(state: ChatState): String {
         status is ConnectionStatus.Disconnected -> "Not connected"
         state.cancelling -> "Stopping…"
         state.permissions.isNotEmpty() -> "Waiting for your permission"
-        state.busy && state.remoteTurn -> "Working (sent from another screen)…"
+        state.busy && state.remoteTurn && !state.turnSentHere -> "Working (sent from another screen)…"
         state.busy -> "Working…"
         state.replaying -> "Opening the chat…"
         state.startingAgent != null -> "Starting ${state.startingAgent?.name}…"
@@ -627,7 +628,7 @@ private fun MessageList(
                             // A file being copied, say: on its card in the developer view.
                             !developer && state.toolProgressNow != null -> state.toolProgressNow.orEmpty()
                             // A prompt typed in PlasmaLLM's window or on another device.
-                            state.remoteTurn -> "${state.agentName} is working on a message sent from another screen…"
+                            state.remoteTurn && !state.turnSentHere -> "${state.agentName} is working on a message sent from another screen…"
                             else -> "${state.agentName} is working…"
                         },
                         style = MaterialTheme.typography.bodySmall,

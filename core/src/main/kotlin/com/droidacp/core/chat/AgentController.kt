@@ -38,6 +38,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -162,7 +163,8 @@ class AgentController(
      *
      * PlasmaLLM is different: the phone is a second screen for the chat open on the
      * computer, so it always joins that chat (and [resumeSessionId] is ignored), unless
-     * [startNew] asks for a new chat there.
+     * [startNew] asks for a new chat there. From protocol 25, where each device follows a tab of
+     * its own, it goes back to [resumeSessionId] when a tab still has it.
      *
      * [resumeCwd] is the folder [resumeSessionId] runs in, when it isn't the profile's.
      */
@@ -926,8 +928,11 @@ class AgentController(
                 SteerOutcome.Waiting -> {
                     // Gone already, in a turn that started as the answer came: that turn's prompt shows it.
                     if (l.remoteStarts != startsBefore) {
-                        here { Transcript.removeItem(it, key) }
+                        // That turn is this screen's message, not another screen's.
+                        l.runningIsOurs(sessionId)
+                        here { s -> Transcript.removeItem(s, key).let { if (it.remoteTurn) it.copy(turnSentHere = true) else it } }
                     } else {
+                        l.keptForTurnEnd(sessionId)
                         here { s -> Transcript.changeUser(s, key) { it.copy(steered = false, waiting = true) } }
                         waitForItsTurn(l, sessionId, key, text)
                     }
@@ -947,6 +952,7 @@ class AgentController(
         if (!stillWaiting(_state.value)) return
         withTimeoutOrNull(waitingGraceMs) { _state.first { !stillWaiting(it) || it.busy } }
         if (l !== link || !stillWaiting(_state.value)) return
+        l.keptMessageDropped(sessionId)
         val why = "it was taken off on the computer before the agent's turn ended."
         _state.update { if (stillWaiting(it)) Transcript.addNote(Transcript.removeItem(it, key), "Your message wasn't sent: $why", ChatItem.Severity.Warning) else it }
         if (text.isNotBlank()) _events.tryEmit(AgentEvent.PromptFailed(_state.value.agentName, "Your message wasn't sent: $why", unsent = text))
@@ -977,6 +983,7 @@ class AgentController(
                 val result = l.client.prompt(sessionId, blocks)
                 stopReason = result.stopReason
                 stillRunning = l.plasma && stopReason == "cancelled" && PlasmaLlm.stillRunning(result.meta)
+                if (stillRunning) l.runningIsOurs(sessionId)
                 if (!stillRunning) Transcript.describeStopReason(stopReason)?.let { noteHere(it) }
             } catch (e: RpcException) {
                 if (e.code == RpcErrorCodes.AUTH_REQUIRED && !l.plasma) {
@@ -1194,6 +1201,59 @@ class AgentController(
         @Volatile
         var remoteStarts = 0
 
+        /**
+         * Messages sent from here while the agent worked that PlasmaLLM keeps for the turn's end
+         * (protocol 23), by chat. The turn they then go in starts "from elsewhere", for every
+         * device, but it's this screen's message ([ChatState.turnSentHere]), even after leaving the
+         * chat and coming back.
+         */
+        private val keptFromHere = ConcurrentHashMap<String, Int>()
+
+        /** Turns from elsewhere started, by chat: whether a kept message went, or was taken off. */
+        private val startsIn = ConcurrentHashMap<String, Int>()
+
+        /**
+         * Chats with a kept message whose turn has ended since: the next turn to start there is
+         * the one it goes in. (Joining a chat mid-turn brings that turn's `started` again, which
+         * isn't it.)
+         */
+        private val keptTurnEnded: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /**
+         * Chats whose running turn is this screen's: a kept message's, or our own prompt's after
+         * leaving the chat mid-turn (`stillRunning`). Coming back shows it as ours, not another
+         * screen's. Until that turn ends.
+         */
+        private val runningSentHere: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** The turn running in [sessionId] is this screen's: our prompt's, left running in its tab, or a kept message's. */
+        fun runningIsOurs(sessionId: String) {
+            runningSentHere += sessionId
+        }
+
+        fun keptForTurnEnd(sessionId: String) {
+            keptFromHere.merge(sessionId, 1, Int::plus)
+        }
+
+        fun keptMessageDropped(sessionId: String) {
+            keptFromHere.remove(sessionId)
+            keptTurnEnded.remove(sessionId)
+        }
+
+        /**
+         * A kept message goes as the next turn's prompt as soon as the turn ends. When no turn
+         * starts soon after, it was taken off on the computer: forgotten, so a later turn from
+         * elsewhere isn't taken for this screen's.
+         */
+        private fun forgetKeptUnlessStarted(sessionId: String) {
+            if (!keptFromHere.containsKey(sessionId)) return
+            val before = startsIn[sessionId] ?: 0
+            scope.launch {
+                delay(waitingGraceMs)
+                if ((startsIn[sessionId] ?: 0) == before) keptMessageDropped(sessionId)
+            }
+        }
+
         /** Following the computer's chat failed this many times in a row; we stop trying after a few. */
         private var followFailures = 0
 
@@ -1332,18 +1392,20 @@ class AgentController(
                     plasma && startNew -> startSession(target = null, preferLoad = false, cwd = profile.cwd)
                     // PlasmaLLM: join the chat open on the computer (load gives us its history).
                     plasma && joined != null -> {
-                        val shown = _state.value.sessionId
+                        // From protocol 25 a fresh connect (Connect after Disconnect, or the app
+                        // starting) goes back to the chat this screen showed last, as a reconnect does.
+                        val ownTabs = (hello?.protocol ?: 0) >= PlasmaLlm.OWN_TAB
+                        val shown = _state.value.sessionId ?: resumeSessionId?.takeIf { ownTabs }
                         // Protocol 25: back to the chat this screen showed, in its own tab, when a tab
                         // still has it; the laptop stays as it is. A chat no tab has isn't opened again.
-                        val ownTab = shown?.takeIf { (hello?.protocol ?: 0) >= PlasmaLlm.OWN_TAB }
-                            ?.let { id -> hello?.tabs?.firstOrNull { it.sessionId == id } }
+                        val ownTab = shown?.takeIf { ownTabs }?.let { id -> hello?.tabs?.firstOrNull { it.sessionId == id } }
                         if (ownTab != null) {
                             startSession(target = ownTab.sessionId, preferLoad = true, cwd = ownTab.cwd)
                         } else {
                             // Back after a dropped connection, and the computer has moved on: say so.
                             startSession(target = joined.sessionId, preferLoad = true, cwd = joined.cwd)
                             if (shown != null && shown != joined.sessionId) {
-                                noteMoved(joined.sessionId, reason = MoveReason.CHAT_GONE.takeIf { (hello?.protocol ?: 0) >= PlasmaLlm.OWN_TAB })
+                                noteMoved(joined.sessionId, reason = MoveReason.CHAT_GONE.takeIf { ownTabs })
                             }
                         }
                     }
@@ -1885,6 +1947,8 @@ class AgentController(
                 return
             }
             host = chat
+            // Idle: a message kept for its turn's end went already, or was taken off.
+            if (!chat.busy) forgetKeptUnlessStarted(chat.sessionId)
             _state.update { s ->
                 s.copy(
                     plasmaLlm = s.plasmaLlm?.copy(
@@ -1921,6 +1985,18 @@ class AgentController(
             if (shownNow == null || shownNow == turn.sessionId) turnByUser = turn.byUser
             // Whichever chat it's in: a message a person sent lets the tablet go on after a Stop.
             if (turn.byUser) userTurn()
+            // A turn from elsewhere that is this screen's: a message sent from here and kept for
+            // the last turn's end (protocol 23), or our own, left running in its tab.
+            var sentHere = false
+            if (turn.started && ownTurn != turn.sessionId) {
+                startsIn.merge(turn.sessionId, 1, Int::plus)
+                if (keptTurnEnded.remove(turn.sessionId) && keptFromHere.remove(turn.sessionId) != null) runningSentHere += turn.sessionId
+                sentHere = turn.sessionId in runningSentHere
+            } else if (!turn.started && !turn.stillRunning) {
+                runningSentHere -= turn.sessionId
+                if (keptFromHere.containsKey(turn.sessionId)) keptTurnEnded += turn.sessionId
+                forgetKeptUnlessStarted(turn.sessionId)
+            }
             val s = _state.value
             // Only turns in the chat we show (or are opening). A turn "ended" for a chat the
             // computer just left is followed by a state for the new one.
@@ -1934,7 +2010,13 @@ class AgentController(
                 // Messages PlasmaLLM kept for the last turn's end go as this one's prompt (protocol
                 // 23), to every device: the bubbles waiting here give way to it.
                 _state.update { st ->
-                    st.copy(busy = true, remoteTurn = true, cancelling = false, items = st.items.filterNot { it is ChatItem.User && it.waiting })
+                    st.copy(
+                        busy = true,
+                        remoteTurn = true,
+                        turnSentHere = sentHere,
+                        cancelling = false,
+                        items = st.items.filterNot { it is ChatItem.User && it.waiting },
+                    )
                 }
                 return
             }
