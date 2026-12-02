@@ -1032,6 +1032,18 @@ class AgentController(
         _state.update { it.copy(cancelling = true, permissions = emptyList()) }
     }
 
+    /**
+     * The approval's "Cancel the turn". ACP answers a question "cancelled" only after a
+     * `session/cancel`, so that's sent ([cancelTurn]), and it answers every question. PlasmaLLM
+     * ignores a device's "cancelled" alone, and the turn would keep waiting on the computer;
+     * after the cancel it answers the agent itself and sends `permission_resolved`. With no
+     * turn here to stop, the question is still answered, so it doesn't hang.
+     */
+    fun cancelTurnFromApproval(requestId: Long) {
+        cancelTurn()
+        answerPermission(requestId, null)
+    }
+
     fun answerPermission(requestId: Long, optionId: String?) {
         permissionWaiters.remove(requestId)?.complete(PermissionOutcome(optionId))
         _state.update { s -> s.copy(permissions = s.permissions.filterNot { it.requestId == requestId }) }

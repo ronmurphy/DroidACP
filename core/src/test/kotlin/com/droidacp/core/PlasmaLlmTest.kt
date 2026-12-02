@@ -759,6 +759,37 @@ class PlasmaLlmTest {
         assertEquals("cancelled", reply.obj("outcome")?.str("outcome"), "answered so the request doesn't hang; PlasmaLLM ignores it")
     }
 
+    @Test
+    fun cancelTheTurnOnAnApprovalStopsTheTurn() = runBlocking {
+        // The turn was sent from the laptop; the phone joined it and gets its approval.
+        val c = controller { runningTurn = true }
+        c.connect(plasmaProfile)
+        c.joined("chat-a")
+        c.waitFor("busy") { it.busy }
+        host.askPermission("chat-a", "tool-1")
+        val asked = c.waitFor("the permission prompt") { it.permissions.isNotEmpty() }.permissions.single()
+
+        c.cancelTurnFromApproval(asked.requestId)
+        // PlasmaLLM ignores a device's "cancelled" alone; session/cancel is what stops the turn.
+        assertEquals("chat-a", host.waitForRequests("session/cancel", 1).single().str("sessionId"))
+        assertEquals("cancelled", withTimeout(5_000) { host.permissionReply.await() }.obj("outcome")?.str("outcome"))
+        assertTrue(c.waitFor("the prompt to close") { it.permissions.isEmpty() }.cancelling)
+    }
+
+    @Test
+    fun cancelTheTurnWithNoTurnHereStillAnswers() = runBlocking {
+        val c = controller()
+        c.connect(plasmaProfile)
+        c.joined("chat-a")
+        host.askPermission("chat-a", "tool-1")
+        val asked = c.waitFor("the permission prompt") { it.permissions.isNotEmpty() }.permissions.single()
+
+        c.cancelTurnFromApproval(asked.requestId)
+        assertEquals("cancelled", withTimeout(5_000) { host.permissionReply.await() }.obj("outcome")?.str("outcome"))
+        c.waitFor("the prompt to close") { it.permissions.isEmpty() }
+        assertTrue(host.requests.none { it.first == "session/cancel" }, "nothing to stop")
+    }
+
     // --- replies from a notification ---
 
     @Test

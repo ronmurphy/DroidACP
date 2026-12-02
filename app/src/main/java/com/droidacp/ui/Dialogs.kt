@@ -52,7 +52,7 @@ import kotlinx.coroutines.flow.first
 /**
  * The agent asks before doing something (editing a file, running a command...).
  * ACP gives us the choices — typically allow once / always / reject — and we must
- * answer with one of them, or "cancelled".
+ * answer with one of them. "Cancel the turn" (null) stops the turn, which answers it "cancelled".
  */
 @Composable
 fun PermissionDialog(permission: PendingPermission, call: ToolCall?, onAnswer: (String?) -> Unit) {

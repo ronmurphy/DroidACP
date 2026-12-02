@@ -186,6 +186,8 @@ Then:
   claude.ai when PlasmaLLM's Remote Control is on; they're marked "You – remote
   message", in orange, as in PlasmaLLM.
 - **A permission prompt answered on the computer closes here**: the first answer counts.
+  Its **Cancel the turn** stops the turn, wherever it was sent from, and closes the
+  prompt on the computer too.
 - A notification tells you when a turn ends while DroidACP is in the background.
   Its **Reply** button sends an answer to that chat without opening the app. If
   PlasmaLLM has moved to another chat, or is already working on a message, the
