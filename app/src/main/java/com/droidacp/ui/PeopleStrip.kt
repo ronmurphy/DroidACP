@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -81,7 +82,8 @@ private const val ROOM_POSE = "room"
  *
  * With PlasmaLLM's break room ([breakRoom], protocol 19), the long press also offers "Take a
  * break", and those on a break sit in the room at the strip's end instead: tapping the room
- * lists them, and picking one brings it back. A break only moves the person; its agent goes on
+ * lists them, and picking one brings it back. The room stays in sight on its own tile while
+ * the people scroll beside it. A break only moves the person; its agent goes on
  * working. [onBreak] asks PlasmaLLM, and the strip changes when PlasmaLLM's new state comes.
  *
  * The people on the strip move a little (thinking dots, a Zzz, a blink: [rememberMoment]); those
@@ -128,21 +130,31 @@ fun PeopleStrip(
     fun closer(person: StripPerson): (() -> Unit)? = if (onClose != null && person.tabId != null && !person.front) ({ close(person) }) else null
 
     val (away, here) = people.partition { breakRoom && it.onBreak }
+    // The break room stays at the right end, on a tile of its own, always in sight; only the
+    // people scroll, sliding under the tile's edge (the user's pick, A3, 2026-12-02). While
+    // everyone fits, the people and the room sit together in the middle, as before.
     Row(
         Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            .padding(end = if (breakRoom) 12.dp else 0.dp, top = 2.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.Center,
     ) {
-        here.forEach { person ->
-            PersonView(
-                person,
-                size,
-                onOpen,
-                onTakeBreak = if (breakRoom && person.tabId != null) ({ setBreak(person, true) }) else null,
-                onClose = closer(person),
-            )
+        Row(
+            Modifier
+                .weight(1f, fill = false)
+                .horizontalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = if (breakRoom) 8.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            here.forEach { person ->
+                PersonView(
+                    person,
+                    size,
+                    onOpen,
+                    onTakeBreak = if (breakRoom && person.tabId != null) ({ setBreak(person, true) }) else null,
+                    onClose = closer(person),
+                )
+            }
         }
         if (breakRoom) RoomView(away, size, people.first().look, onBack = { setBreak(it, false) }, onClose = ::closer)
     }
@@ -223,7 +235,13 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
         if (hasMenu) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 Column(Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Text(person.name + (person.agent?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    // A long name wraps to a second line rather than being cut off.
+                    Text(
+                        nameAndAgent(person),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         doing(person),
                         style = MaterialTheme.typography.labelSmall,
@@ -270,6 +288,8 @@ private fun RoomView(away: List<StripPerson>, size: Dp, anyLook: Look, onBack: (
     Box {
         Column(
             Modifier
+                // Its own tile, so it stands apart from the people scrolling beside it.
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
                 .background(
                     if (away.any { it.front }) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
                     RoundedCornerShape(14.dp),
@@ -315,12 +335,13 @@ private fun RoomView(away: List<StripPerson>, size: Dp, anyLook: Look, onBack: (
                             Image(small, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.size(pixelPerfect(48.dp)))
                             Column(Modifier.widthIn(max = 240.dp)) {
                                 Text(
-                                    person.name + (person.agent?.let { " · $it" } ?: "") + if (person.front) " · this chat" else "",
+                                    nameAndAgent(person),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                // "This chat" here, so the name above has the room it needs.
                                 Text(
-                                    doing(person),
+                                    (if (person.front) "This chat · " else "") + doing(person),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -366,9 +387,11 @@ private fun NameLabel(person: StripPerson) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                person.name + (person.agent?.let { " · $it" } ?: ""),
+                nameAndAgent(person),
                 style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             Text(
                 doing(person),
@@ -379,6 +402,9 @@ private fun NameLabel(person: StripPerson) {
         }
     }
 }
+
+/** "ofr · Claude", the "·" kept with the agent, so a long name wraps before it. */
+private fun nameAndAgent(person: StripPerson): String = person.name + (person.agent?.let { " ·\u00A0$it" } ?: "")
 
 /** "Reading files: README.md", for a label. */
 private fun doing(person: StripPerson): String =
