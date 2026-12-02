@@ -290,7 +290,8 @@ class MainActivity : ComponentActivity() {
                     if (!cwd.isNullOrBlank()) app.folders.remember(kind, cwd)
                 }
                 override fun authenticate(methodId: String) = controller.authenticate(methodId)
-                override fun answerPermission(requestId: Long, optionId: String?) = controller.answerPermission(requestId, optionId)
+                override fun answerPermission(requestId: Long, optionId: String?) =
+                    if (optionId == null) controller.cancelTurnFromApproval(requestId) else controller.answerPermission(requestId, optionId)
                 override fun answerOpenElsewhere(choice: OpenElsewhereChoice?) {
                     if (choice != null) attachments.clear()
                     controller.answerOpenElsewhere(choice)

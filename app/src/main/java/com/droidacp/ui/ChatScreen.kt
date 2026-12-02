@@ -113,6 +113,7 @@ interface ChatActions {
     fun removeBookmark(sessionId: String)
     fun forgetFolder(path: String)
     fun authenticate(methodId: String)
+    /** [optionId] null: "Cancel the turn", which stops the turn, not only this question. */
     fun answerPermission(requestId: Long, optionId: String?)
 
     /** About a chat another Claude has open ([ChatState.openElsewhere]); null stays on the computer's chat. */

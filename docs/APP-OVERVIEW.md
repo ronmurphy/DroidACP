@@ -642,7 +642,10 @@ changes go through it, with a version bump. DroidACP's side:
   `sessionId` are ignored). `_plasmallm/turn` started/ended → `ChatState.remoteTurn`
   and `busy` for turns sent elsewhere, plus the background notification.
   `_plasmallm/permission_resolved` → close the prompt (answered "cancelled", which
-  PlasmaLLM ignores).
+  PlasmaLLM ignores). So the prompt's "Cancel the turn" sends `session/cancel`
+  (`AgentController.cancelTurnFromApproval`), as ACP wants before a "cancelled" answer;
+  PlasmaLLM then answers the agent and sends `permission_resolved`. Tests:
+  `PlasmaLlmTest.cancelTheTurn…`.
 - Errors carry `error.data.plasmallm.reason`: `not_open_chat` makes the phone follow
   the open chat; a failed load doesn't start a new chat of DroidACP's own (PlasmaLLM
   already did, and names it).
