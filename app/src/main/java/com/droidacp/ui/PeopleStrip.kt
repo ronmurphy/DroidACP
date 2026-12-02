@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -43,6 +45,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -194,7 +199,15 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
             showName = false
         }
     }
-    Box(contentAlignment = Alignment.Center) {
+    // This chat's person scrolls into sight when it becomes this chat's (a new chat's comes last,
+    // and would start under the break room; the user's idea, 2026-12-02), and when the strip opens.
+    val inSight = remember { BringIntoViewRequester() }
+    var placed by remember { mutableStateOf(IntSize.Zero) }
+    val margin = with(LocalDensity.current) { 12.dp.toPx() } // the strip's own, kept beside it
+    LaunchedEffect(person.front, person.tabId, placed.width > 0) {
+        if (person.front && placed.width > 0) inSight.bringIntoView(Rect(-margin, 0f, placed.width + margin, placed.height.toFloat()))
+    }
+    Box(Modifier.bringIntoViewRequester(inSight).onSizeChanged { placed = it }, contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 // Not clipped: a bubble or Zzz may reach the corner.
