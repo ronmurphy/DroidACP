@@ -76,7 +76,6 @@ import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PlasmaLlm
-import com.droidacp.core.acp.PlasmaNote
 import com.droidacp.core.chat.ChatBookmarks
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
@@ -584,12 +583,15 @@ private fun MessageList(
         items(shown, key = { it.key }) { item ->
             when (item) {
                 is ChatItem.User -> {
-                    // PlasmaLLM's own messages to the agent fold to a line, as in its window.
+                    // PlasmaLLM's own messages to the agent carry its badge, folded to a line
+                    // or whole, as in its window; never the user's bubble.
                     val note = item.plasmaNote
+                    val line = note?.line(item.text)
                     when {
                         item.blastTold -> BlastToldView(item, toldCards[item.key], state.blastMarks, onMark)
-                        note != null -> ToldFold(item, PlasmaNote.title(item.text))
-                        else -> UserBubble(item)
+                        note == null -> UserBubble(item)
+                        line != null -> ToldFold(item, line, note.body(item.text), note.icon())
+                        else -> AppMessage(note.body(item.text))
                     }
                 }
                 is ChatItem.Agent -> {

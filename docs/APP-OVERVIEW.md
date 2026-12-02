@@ -569,23 +569,38 @@ changes go through it, with a version bump. DroidACP's side:
     A card from an earlier page of the history has `_meta.plasmallm.earlier` in its
     params, and goes into that page.
   - **The message to the agent** (`[From Plasma LLM] Plasma LLM checks what each of your
-    turns changed (blast_radius)…`, `ChatItem.User.blastTold`) folds to one line, as in
-    PlasmaLLM's window. With no card before it with its findings (an older PlasmaLLM, or
+    turns changed (blast_radius)…`, `ChatItem.User.blastTold`) folds to one line with
+    PlasmaLLM's badge, as in its window. With no card before it with its findings (an older PlasmaLLM, or
     a history without cards), the phone reads one from the message's own list
     (`BlastReport.fromMessage`, `ChatView.toldCards`), with "Not a problem" only from 24,
     by the key PlasmaLLM documents (file, name and reason). Tests: `BlastTest`, and two
     in `PlasmaLlmTest`.
-- **PlasmaLLM's warnings** (its item 45): at 80% of the chat's compaction point, or of the
-  Claude plan's 5-hour session or week, PlasmaLLM tells the agent, usually steered into its
-  turn. `PlasmaNote` knows them by how they start (`[From Plasma LLM] This chat's context
-  is at about `, `[From Plasma LLM] The Claude plan's `), `ChatItem.User.plasmaNote` marks
-  them (also when the start comes in pieces), and `ToldFold` (ui/BlastCard.kt, shared with
-  blast_radius's message) folds them to the window's line, in both views, never as a purple
-  "You – while it worked". `PlasmaNote.title` builds that line from the numbers in the text,
-  as the window's `usageFacts` does (the user's choice D, 2026-12-01): "Plasma LLM told the
-  agent: this chat is 84% full · the plan's 5-hour session is at 85%", the chat's first,
-  then each plan window; "…about its usage" if none is found. The widget shows the same line. Text matching only, so any
-  PlasmaLLM. Tests: `PlasmaNoteTest`.
+- **PlasmaLLM's own messages** (docs/companion-protocol.md, "How PlasmaLLM shows its own
+  messages"; the user's option C, 2026-12-01): what PlasmaLLM sends the agent by itself,
+  often steered into its turn, never shows as the user's. `PlasmaNote` knows each by how it
+  starts, as the window's `fromApp` and `tour` do, and `ChatItem.User.plasmaNote` marks it
+  (read again as its chunks come in, as "[From Plasma LLM] " alone is already one):
+  - folded to one line (`ToldFold`, ui/AppMessages.kt), a tap opening its words: the
+    warnings at 80% of the chat's compaction point or of the Claude plan's 5-hour session
+    or week (its item 45: `CONTEXT`, `[From Plasma LLM] This chat's context is at about `,
+    and `PLAN`, `[From Plasma LLM] The Claude plan's `), the code map's answer to the
+    agent's second search for a name (its item 56: `SEARCH`, `[From Plasma LLM] You
+    searched for `) and the tour (`TOUR`, `[Welcome to Plasma LLM] `). `PlasmaNote.line`
+    gives the window's words after the badge: "told the agent: this chat is 84% full ·
+    the plan's 5-hour session is at 85%" (its `usageFacts`), "code_map's answer:
+    save_store · store.py:1 · 3 uses in 2 files" (its `searchFacts`; the tag of what came
+    of it stays on the laptop), "gave the agent a short tour";
+  - whole (`AppMessage`), under the badge and "sent automatically": `WAKE` (`Plasma LLM
+    woke you, as you asked with wake_me`), `RESTART` (`Plasma LLM restarted, as you asked
+    with restart_app`) and `OTHER`, the rest of its `[From Plasma LLM] ` messages.
+
+  Each carries the window's badge (`AppBadge`: "Plasma LLM" on `#a580e0`, its words
+  `#1b1530`) and a border in that violet; the user's purple stays for their own message
+  sent while the agent worked. blast_radius's message keeps its card and folds the same
+  way. `PlasmaNote.title` is the line without the badge, for the widget ("Plasma LLM told
+  the agent: …", "Plasma LLM gave the agent code_map's answer: …", or a whole one's words).
+  Text matching only, so any PlasmaLLM, and only in a PlasmaLLM chat. Tests:
+  `PlasmaNoteTest`.
 
   Steered chunks from PlasmaLLM (`_meta.plasmallm.steered`, live and in the
   history) are shown the same way (`UserMessageChunk.steered`). Without PlasmaLLM,
@@ -875,7 +890,7 @@ Roughly in order of value:
 
 | To change... | Look at |
 | --- | --- |
-| What the chat screen shows | `app/.../ui/ChatScreen.kt`, `MessageViews.kt`, `ToolCallCard.kt` |
+| What the chat screen shows | `app/.../ui/ChatScreen.kt`, `MessageViews.kt`, `ToolCallCard.kt`, `AppMessages.kt` (PlasmaLLM's own messages), `BlastCard.kt` |
 | How updates change the chat | `core/.../chat/Transcript.kt` (+ `TranscriptTest`) |
 | Protocol requests / parsing | `core/.../acp/AcpClient.kt`, `AcpTypes.kt` |
 | Connection lifecycle, resume | `core/.../chat/AgentController.kt` |
