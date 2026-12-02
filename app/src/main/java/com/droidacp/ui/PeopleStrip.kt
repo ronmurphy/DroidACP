@@ -21,13 +21,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +65,7 @@ import com.droidacp.core.people.Look
 import com.droidacp.core.people.Moment
 import com.droidacp.core.people.PixelPeople
 import com.droidacp.core.people.Sprite
+import com.droidacp.core.chat.TabClose
 import com.droidacp.core.people.StripPerson
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,6 +86,11 @@ private const val ROOM_POSE = "room"
  *
  * The people on the strip move a little (thinking dots, a Zzz, a blink: [rememberMoment]); those
  * on a break, and the room, stay still.
+ *
+ * With [onClose] (PlasmaLLM 15's `close_tab`), a tab can be closed on the computer from here:
+ * ✕ beside each person in the break room's list (the user's idea, 2026-12-02), and "Close the
+ * tab" in a person's long-press menu. Never this chat's own tab (as in the Chats panel), and a
+ * working tab only after asking.
  */
 @Composable
 fun PeopleStrip(
@@ -86,6 +98,7 @@ fun PeopleStrip(
     breakRoom: Boolean,
     onOpen: (StripPerson) -> Unit,
     onBreak: suspend (tabId: String, onBreak: Boolean) -> String?,
+    onClose: (suspend (tabId: String, force: Boolean) -> TabClose)? = null,
 ) {
     if (people.isEmpty()) return
     val size = pixelPerfect(76.dp)
@@ -98,6 +111,22 @@ fun PeopleStrip(
         }
     }
 
+    // A working tab's person, being asked about before it closes.
+    var closeBusy by remember { mutableStateOf<StripPerson?>(null) }
+    fun close(person: StripPerson, force: Boolean = false) {
+        val tabId = person.tabId ?: return
+        val closeTab = onClose ?: return
+        scope.launch {
+            when (val r = closeTab(tabId, force)) {
+                TabClose.Closed -> {}
+                TabClose.Busy -> closeBusy = person
+                is TabClose.Refused -> Toast.makeText(context, r.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    // Not this chat's own tab: the Chats panel doesn't offer that either.
+    fun closer(person: StripPerson): (() -> Unit)? = if (onClose != null && person.tabId != null && !person.front) ({ close(person) }) else null
+
     val (away, here) = people.partition { breakRoom && it.onBreak }
     Row(
         Modifier
@@ -107,15 +136,37 @@ fun PeopleStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         here.forEach { person ->
-            PersonView(person, size, onOpen, onTakeBreak = if (breakRoom && person.tabId != null) ({ setBreak(person, true) }) else null)
+            PersonView(
+                person,
+                size,
+                onOpen,
+                onTakeBreak = if (breakRoom && person.tabId != null) ({ setBreak(person, true) }) else null,
+                onClose = closer(person),
+            )
         }
-        if (breakRoom) RoomView(away, size, people.first().look) { setBreak(it, false) }
+        if (breakRoom) RoomView(away, size, people.first().look, onBack = { setBreak(it, false) }, onClose = ::closer)
+    }
+
+    closeBusy?.let { person ->
+        AlertDialog(
+            onDismissRequest = { closeBusy = null },
+            title = { Text("Close a working tab?") },
+            text = { Text("${person.name} is working. Closing the tab stops it mid-turn.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    closeBusy = null
+                    close(person, force = true)
+                }) { Text("Stop and close") }
+            },
+            dismissButton = { TextButton(onClick = { closeBusy = null }) { Text("Keep it") } },
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> Unit, onTakeBreak: (() -> Unit)?) {
+private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> Unit, onTakeBreak: (() -> Unit)?, onClose: (() -> Unit)?) {
+    val hasMenu = onTakeBreak != null || onClose != null
     val phase = remember(person.tabId, person.sessionId) { PixelPeople.phaseOf(person.tabId ?: person.sessionId) }
     val moment = rememberMoment(person.pose, phase)
     // A picture per moment seen (a few for a pose), kept while the pose and look stay.
@@ -141,9 +192,9 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
                 )
                 .combinedClickable(
                     onClickLabel = if (person.front) null else "Open ${person.name}'s chat",
-                    onLongClickLabel = if (onTakeBreak != null) "Show the name, or send on a break" else "Show the name",
+                    onLongClickLabel = if (hasMenu) "Show the name and what you can do" else "Show the name",
                     onClick = { if (!person.front) onOpen(person) },
-                    onLongClick = { if (onTakeBreak != null) menu = true else showName = true },
+                    onLongClick = { if (hasMenu) menu = true else showName = true },
                 )
                 .semantics { contentDescription = person.description + if (person.front) ", this chat" else "" },
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -169,7 +220,7 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
                 NameLabel(person)
             }
         }
-        if (onTakeBreak != null) {
+        if (hasMenu) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 Column(Modifier.widthIn(max = 300.dp).padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Text(person.name + (person.agent?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -182,13 +233,25 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
                     )
                 }
                 HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text("Take a break") },
-                    onClick = {
-                        menu = false
-                        onTakeBreak()
-                    },
-                )
+                if (onTakeBreak != null) {
+                    DropdownMenuItem(
+                        text = { Text("Take a break") },
+                        onClick = {
+                            menu = false
+                            onTakeBreak()
+                        },
+                    )
+                }
+                if (onClose != null) {
+                    DropdownMenuItem(
+                        text = { Text("Close the tab") },
+                        leadingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            onClose()
+                        },
+                    )
+                }
             }
         }
     }
@@ -200,7 +263,7 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
  * there.
  */
 @Composable
-private fun RoomView(away: List<StripPerson>, size: Dp, anyLook: Look, onBack: (StripPerson) -> Unit) {
+private fun RoomView(away: List<StripPerson>, size: Dp, anyLook: Look, onBack: (StripPerson) -> Unit, onClose: (StripPerson) -> (() -> Unit)?) {
     val bitmap = remember(anyLook) { spriteBitmap(ROOM_POSE, anyLook) }
     var open by remember { mutableStateOf(false) }
     val count = away.size
@@ -266,7 +329,19 @@ private fun RoomView(away: List<StripPerson>, size: Dp, anyLook: Look, onBack: (
                             }
                         }
                     },
-                    trailingIcon = if (person.busy) ({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }) else null,
+                    trailingIcon = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (person.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            onClose(person)?.let { close ->
+                                IconButton(onClick = {
+                                    open = false
+                                    close()
+                                }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Close ${person.name}'s tab on the computer", Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     onClick = {
                         open = false

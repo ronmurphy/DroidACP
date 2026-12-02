@@ -371,6 +371,10 @@ may say `onBreak` (`PlasmaTab.onBreak`, then `StripPerson.onBreak`), and
 pose in sprites.txt) instead of on the strip. The long press's menu offers
 "Take a break", and the room's list brings one back, both through
 `AgentController.setBreak`, which sends `_plasmallm/break {tabId, onBreak}`.
+With `close_tab` (protocol 15, `offersAgents`), the room's list has ✕ beside each person
+and the long press offers "Close the tab" (`PeopleStrip`'s `onClose`, i.e.
+`AgentController.closeTab`), never for this chat's own tab, asking first when it works
+(`TabClose.Busy`), as the Chats panel's ✕ does (the user's idea, 2026-12-02).
 Nothing changes on the phone until PlasmaLLM's next state, which it sends every
 device, so all of them and its window agree. PlasmaLLM keeps breaks across its
 restarts and brings a person back by itself when its tab asks for approval or
@@ -550,6 +554,9 @@ changes go through it, with a version bump. DroidACP's side:
     starts (`Link.remoteStarts`), since the prompt comes back as a turn from elsewhere.
     If it's still there `WAITING_GRACE_MS` after the turn ends, it was taken off on
     the computer, so it goes back into the box (`AgentEvent.PromptFailed.unsent`).
+    The link remembers it by chat (`Link.keptForTurnEnd`), even when this screen moves to
+    another chat meanwhile, so the turn it goes in isn't labelled "sent from another
+    screen" (`ChatState.turnSentHere`).
   - `promptRequired`: no turn was running any more. After the turn's end (up to
     `WAITING_GRACE_MS`) it goes as `session/prompt`, or is steered once more if a new
     turn started meanwhile.
@@ -587,8 +594,10 @@ changes go through it, with a version bump. DroidACP's side:
   of its own in the back; an answer with `newTab` adds "Opened in a new tab on the computer".
   The screen moves only when its own tab changes under it (`AgentController.onHostState`
   sets `MoveReason`: the tab closed, i.e. its `tabId` is gone from `tabs`, or another chat
-  was opened in it; `noteMoved` says which). After a dropped connection it loads the chat it
-  showed if a tab still has it, else the front tab's, saying the chat is no longer in a tab.
+  was opened in it; `noteMoved` says which). After a dropped connection, and on Connect
+  (the profile's last chat, `resumeSessionId`), it loads the chat it showed if a tab still has
+  it, else the front tab's, saying the chat is no longer in a tab. The Chats panel marks the
+  laptop's front tab among the other tabs "in front".
   Every tab's `_plasmallm/turn` comes with its `tabId`: only the shown chat's sets
   `turnByUser`, any person's still lets the tablet go on after a Stop (`userTurn`). The
   tablet's connection gets `_plasmallm/person_message` for a person's message in a chat it

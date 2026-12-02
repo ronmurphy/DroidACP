@@ -321,7 +321,9 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
   chat you're in is highlighted, and the strip hides while you type. With PlasmaLLM's
   **break room** (protocol 19), the long press also offers *Take a break*: the person moves to
   the couch at the strip's end, so a full strip stays tidy, while its agent goes on working.
-  Tap the room to see who's in it, and tap one to bring it back. It comes back by itself when
+  Tap the room to see who's in it, and tap one to bring it back, or ✕ beside it to close its
+  tab on the computer (the long press offers *Close the tab* too; never for the chat you're in,
+  and a working tab asks first). It comes back by itself when
   it needs your OK or its chat is opened, and the phone, the tablet and PlasmaLLM's window
   all show the same room. TabDesk can also show the open chat's person big on its desktop
   ([above](#the-open-chat-on-tabdesks-desktop)). See [docs/PIXEL-PEOPLE.md](docs/PIXEL-PEOPLE.md)

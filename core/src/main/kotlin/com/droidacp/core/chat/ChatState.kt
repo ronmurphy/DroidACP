@@ -188,6 +188,11 @@ data class ChatState(
     val busy: Boolean = false,
     /** The running turn was started somewhere else (PlasmaLLM's window or another device), not by us. */
     val remoteTurn: Boolean = false,
+    /**
+     * The [remoteTurn] running is a message sent from here while the agent worked, which PlasmaLLM
+     * kept for the turn's end (protocol 23): this screen's, though it comes as a turn from elsewhere.
+     */
+    val turnSentHere: Boolean = false,
     val cancelling: Boolean = false,
     /** 🛑 was pressed: the turn is stopping, and a 🛑 message goes as soon as it has ended. */
     val halting: Boolean = false,

@@ -364,7 +364,9 @@ class MainActivity : ComponentActivity() {
                 state = state,
                 hasLastSession = { p -> app.profiles.lastSessionId(p.id) != null },
                 onConnect = { p ->
-                    connect(p, resume = null)
+                    // PlasmaLLM 25 goes back to the chat this screen showed last, when a tab still
+                    // has it (older ones join the computer's front tab anyway); other agents start fresh.
+                    connect(p, resume = app.profiles.lastSessionId(p.id).takeIf { p.kind == ProfileKind.PlasmaLlm })
                     screen = Screen.Chat
                 },
                 onStartNew = { p ->

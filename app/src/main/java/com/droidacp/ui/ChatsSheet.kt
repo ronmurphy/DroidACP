@@ -250,7 +250,8 @@ fun ChatsSheet(
                                         tab.cwd.ifEmpty { null }?.let(::shortFolder),
                                         if (tab.busy) "working" else "idle",
                                         // PlasmaLLM 25: the computer's front tab can be another tab than this screen's.
-                                        "on the computer's screen".takeIf { tab.front && state.ownTabs },
+                                        // Short, as the tab's own line: "in front", as for a tab without a chat.
+                                        "in front".takeIf { tab.front && state.ownTabs },
                                         "no tablet".takeIf { tab.tabletTools == false && state.plasmaLlm?.tabletTools == true },
                                     ).joinToString(" · "),
                                 )

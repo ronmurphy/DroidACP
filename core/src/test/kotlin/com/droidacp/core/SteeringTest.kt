@@ -156,12 +156,51 @@ class SteeringTest {
         val next = c.waitFor("the kept message's turn") { s -> s.busy && s.remoteTurn && s.users().any { it.messageId == "plasmallm-9" } }
         assertEquals(listOf("look at the build", "and the docs"), next.users().map { it.text }, "the prompt replaced the waiting bubble")
         assertTrue(next.users().none { it.waiting || it.steered })
+        assertTrue(next.turnSentHere, "this screen's message, not \"sent from another screen\"")
 
         host.update("chat-a", agent("The docs are fine.", "msg-3"))
         host.notify(PlasmaLlm.TURN, turn("ended"))
         val done = c.waitFor("its end") { !it.busy && it.items.size == 3 }
         assertEquals(2, done.users().size)
         assertTrue(done.items.none { it is ChatItem.Note }, "nothing went wrong: ${done.items}")
+    }
+
+    @Test
+    fun aKeptMessagesTurnIsThisScreensAfterLeavingAndComingBack() = runBlocking {
+        val c = controller {
+            holdPrompts = true
+            steerOutcome = "waiting"
+        }
+        c.connect(plasmaProfile)
+        c.working()
+        assertTrue(c.sendPrompt("and the docs"))
+        c.waitFor("the message waiting") { it.users().lastOrNull()?.waiting == true }
+
+        // This screen leaves the chat mid-turn: our prompt is answered, the turn goes on in its tab.
+        host.answerPrompt(buildJsonObject {
+            put("stopReason", "cancelled")
+            putJsonObject("_meta") { putJsonObject("plasmallm") { put("stillRunning", true) } }
+        })
+        c.waitFor("our prompt answered") { !it.busy }
+        // Back in the chat: joining brings the running turn's start again. Still our own prompt's
+        // turn, and not yet the kept message's.
+        host.notify(PlasmaLlm.TURN, turn("started", by = "user"))
+        val back = c.waitFor("the turn joined") { it.busy && it.remoteTurn }
+        assertTrue(back.turnSentHere, "our own turn, left running")
+        host.notify(PlasmaLlm.TURN, turn("ended"))
+        c.waitFor("its end") { !it.busy }
+
+        // Then the kept message goes, as the next turn.
+        host.notify(PlasmaLlm.TURN, turn("started", by = "user"))
+        host.update("chat-a", user("and the docs", "plasmallm-9"))
+        val kept = c.waitFor("the kept message's turn") { s -> s.busy && s.users().any { it.messageId == "plasmallm-9" } }
+        assertTrue(kept.turnSentHere, "this screen's message, not \"sent from another screen\"")
+        host.notify(PlasmaLlm.TURN, turn("ended"))
+        c.waitFor("its end") { !it.busy }
+
+        // And one from the computer after it is another screen's.
+        host.notify(PlasmaLlm.TURN, turn("started", by = "user"))
+        assertFalse(c.waitFor("the computer's turn") { it.busy && it.remoteTurn }.turnSentHere)
     }
 
     @Test
@@ -185,6 +224,11 @@ class SteeringTest {
         assertTrue("wasn't sent" in note.text && "taken off on the computer" in note.text, note.text)
         withTimeout(2_000) { while (events.none { it is AgentEvent.PromptFailed }) delay(10) }
         assertEquals("and the docs", events.filterIsInstance<AgentEvent.PromptFailed>().single().unsent, "back in the message box")
+
+        // Forgotten: the next turn from the computer is another screen's.
+        host.notify(PlasmaLlm.TURN, turn("started", by = "user"))
+        val next = c.waitFor("the computer's turn") { it.busy && it.remoteTurn }
+        assertFalse(next.turnSentHere)
     }
 
     @Test
