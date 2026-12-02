@@ -45,9 +45,9 @@ object PlasmaLlm {
      * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]); 22, a shorter
      * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]);
      * 23, a message while the agent works ([STEERING]); 24, blast_radius's card, with "Not a
-     * problem" ([BLAST]).
+     * problem" ([BLAST]); 25, each device follows its own tab ([OWN_TAB]).
      */
-    const val PROTOCOL = 24
+    const val PROTOCOL = 25
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -121,6 +121,22 @@ object PlasmaLlm {
     const val BLAST_METHOD = "_plasmallm/blast"
     const val BLAST_NOT_A_PROBLEM = "_plasmallm/blast_not_a_problem"
     const val BLAST_MARKED = "_plasmallm/blast_marked"
+
+    /**
+     * Each device follows its own tab (protocol 25; PlasmaLLM's docs/device-own-tab.md, the
+     * user's wish of 2026-12-02 to watch one chat on the laptop and another on the phone).
+     * Opening a chat here never moves the laptop's front tab, and the laptop changing tabs never
+     * moves this screen. `_plasmallm/state` is this device's: its `sessionId`, `cwd`, `title` and
+     * `busy` are its own tab's, [PlasmaChat.tabId] names that tab, `tabs[].front` stays the
+     * laptop's front tab and `tabs[].devices` counts each tab's devices. A chat no tab has opens
+     * in this device's tab when nobody else uses it, else in a new tab in the back
+     * ([SessionSetup.newTab]); a load carries the chat's agent ([newTabMeta]) when it isn't the
+     * tab's. Every tab's turns come, with their `tabId`, and the tablet's connection hears each
+     * person's message in a chat it doesn't show ([PERSON_MESSAGE]), for the 🛑 hold. Only when
+     * both ends say 25; an older PlasmaLLM keeps devices on its front tab.
+     */
+    const val OWN_TAB = 25
+    const val PERSON_MESSAGE = "_plasmallm/person_message"
 
     /** How many messages a chat opens with unless the user chose otherwise. */
     const val DEFAULT_HISTORY = 50
@@ -478,13 +494,21 @@ data class OpenElsewhere(
 }
 
 /** The chat open in PlasmaLLM, from `initialize` and `_plasmallm/state`. */
-data class PlasmaChat(val sessionId: String, val cwd: String, val title: String?, val busy: Boolean) {
+data class PlasmaChat(
+    val sessionId: String,
+    val cwd: String,
+    val title: String?,
+    val busy: Boolean,
+    /** The tab this device follows (protocol 25, [PlasmaLlm.OWN_TAB]); null before. */
+    val tabId: String? = null,
+) {
     companion object {
         fun parse(o: JsonObject): PlasmaChat = PlasmaChat(
             sessionId = o.str("sessionId") ?: "",
             cwd = o.str("cwd") ?: "",
             title = o.str("title")?.takeIf { it.isNotBlank() },
             busy = o.bool("busy") ?: false,
+            tabId = o.str("tabId")?.takeIf { it.isNotBlank() },
         )
     }
 }
@@ -492,8 +516,9 @@ data class PlasmaChat(val sessionId: String, val cwd: String, val title: String?
 /**
  * One of the tabs in PlasmaLLM's window, from `_plasmallm/state`'s `tabs` (protocol 8): its
  * chat ([sessionId] is empty while the tab starts one), whether its agent is working, and
- * whether it's the tab the devices follow ([front]). Opening a chat a tab has only brings
- * that tab to the front, so nothing stops; any other chat replaces the front tab's.
+ * whether it's in front on the laptop ([front]). Before protocol 25 devices follow the front
+ * tab: opening a chat a tab has brings that tab to the front, so nothing stops, and any other
+ * chat replaces the front tab's. From 25 each device follows its own ([PlasmaLlm.OWN_TAB]).
  */
 data class PlasmaTab(
     val sessionId: String,
@@ -520,6 +545,8 @@ data class PlasmaTab(
     val tabletTools: Boolean? = null,
     /** Its person is in the break room (protocol 19); false before. */
     val onBreak: Boolean = false,
+    /** How many devices follow it, this one included (protocol 25); null before. */
+    val devices: Int? = null,
 ) {
     /** It's opening its agent and has no chat yet (protocol 15: `activity: "starting"`). */
     val starting: Boolean get() = sessionId.isEmpty() && activity == "starting"
@@ -553,6 +580,7 @@ data class PlasmaTab(
                     tabId = it.str("tabId")?.takeIf { t -> t.isNotBlank() },
                     tabletTools = it.bool("tabletTools"),
                     onBreak = it.bool("onBreak") ?: false,
+                    devices = it.long("devices")?.toInt(),
                 )
             }
         }
@@ -678,6 +706,7 @@ sealed interface PlasmaEvent {
      * "ended" (`cancelled`) only for devices, because another tab came to the front; it goes
      * on in its tab (protocol 4). [by], when started: `user` (a person typed it, on the laptop
      * or a device) or `app` (PlasmaLLM or Claude started it by itself); null if not said.
+     * From protocol 25 every tab's turns come, each with its [tabId].
      */
     data class Turn(
         val sessionId: String,
@@ -685,10 +714,19 @@ sealed interface PlasmaEvent {
         val stopReason: String?,
         val stillRunning: Boolean = false,
         val by: String? = null,
+        val tabId: String? = null,
     ) : PlasmaEvent {
         /** A person sent it, so the tablet may go on after a Stop. */
         val byUser: Boolean get() = started && by == "user"
     }
+
+    /**
+     * A person's message in a chat this device doesn't show (protocol 25), to the tablet's
+     * connection only: typed on the laptop, on another device, while the agent worked or in the
+     * Claude app; never PlasmaLLM's own or a history's. The 🛑 hold and "let the tablet go on"
+     * are checked in it as in a message of the chat shown.
+     */
+    data class PersonMessage(val sessionId: String, val tabId: String?, val text: String) : PlasmaEvent
 
     /** The to-do list in [cwd], which this device read, changed (protocol 17): read it again. */
     data class TodoChanged(val cwd: String) : PlasmaEvent
@@ -721,12 +759,13 @@ sealed interface PlasmaEvent {
         fun parse(method: String, params: JsonObject): PlasmaEvent? = when (method) {
             PlasmaLlm.STATE -> State(PlasmaChat.parse(params), params.bool("tabletTools"), PlasmaTab.parseAll(params))
             PlasmaLlm.TURN -> when (params.str("state")) {
-                "started" -> Turn(params.str("sessionId") ?: "", started = true, stopReason = null, by = params.str("by"))
+                "started" -> Turn(params.str("sessionId") ?: "", started = true, stopReason = null, by = params.str("by"), tabId = params.str("tabId"))
                 "ended" -> Turn(
                     params.str("sessionId") ?: "",
                     started = false,
                     stopReason = params.str("stopReason"),
                     stillRunning = params.bool("stillRunning") ?: false,
+                    tabId = params.str("tabId"),
                 )
                 else -> null
             }
@@ -737,6 +776,9 @@ sealed interface PlasmaEvent {
             PlasmaLlm.PERMISSION_ELSEWHERE -> {
                 val toolCallId = params.str("toolCallId")
                 if (toolCallId.isNullOrEmpty()) null else PermissionElsewhere(params.str("sessionId") ?: "", toolCallId, params.str("reason"))
+            }
+            PlasmaLlm.PERSON_MESSAGE -> params.str("text")?.takeIf { it.isNotBlank() }?.let {
+                PersonMessage(params.str("sessionId") ?: "", params.str("tabId"), it)
             }
             PlasmaLlm.TODO_CHANGED -> params.str("cwd")?.let(::TodoChanged)
             PlasmaLlm.TOOL_PROGRESS -> {

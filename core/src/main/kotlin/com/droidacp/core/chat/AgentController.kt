@@ -387,8 +387,10 @@ class AgentController(
     /**
      * Open another chat, showing its old messages if the agent supports `session/load`.
      * [cwd] is its folder (a bookmark knows it); otherwise the list's, else the open chat's.
+     * [agentId]: the chat's agent, when known; PlasmaLLM 25 is told it when the tab this screen
+     * follows runs another ([ChatState.loadAgentFor]).
      */
-    fun openPastSession(sessionId: String, cwd: String? = null) {
+    fun openPastSession(sessionId: String, cwd: String? = null, agentId: String? = null) {
         val l = link ?: return
         val s = _state.value
         if (sessionId == s.sessionId) return
@@ -398,9 +400,10 @@ class AgentController(
         val folder = if (l.plasma) listed ?: l.host?.cwd ?: "" else listed ?: s.sessionCwd?.ifEmpty { null } ?: l.profile.cwd
         // PlasmaLLM: leaving a chat mid-turn is the computer's call (it answers "cancelled"); don't stop it from here.
         if (s.busy && !l.plasma) cancelTurn()
+        val meta = if (l.plasma) s.loadAgentFor(sessionId, agentId)?.let(PlasmaLlm::newTabMeta) else null
         leave(l)
         _state.update { resetSession(it, clearTranscript = true).copy(openElsewhere = null) }
-        l.scope.launch { l.startSession(target = sessionId, preferLoad = true, cwd = folder) }
+        l.scope.launch { l.startSession(target = sessionId, preferLoad = true, cwd = folder, meta = meta) }
     }
 
     /**
@@ -1180,6 +1183,9 @@ class AgentController(
         @Volatile
         private var turnByUser = false
 
+        /** Why this screen is about to move with the computer (protocol 25), for [noteMoved]. */
+        private var moveReason: MoveReason? = null
+
         /** The first item key of the remote turn running, to tell whether it showed anything but notes. */
         @Volatile
         private var remoteTurnFrom = 0L
@@ -1326,10 +1332,20 @@ class AgentController(
                     plasma && startNew -> startSession(target = null, preferLoad = false, cwd = profile.cwd)
                     // PlasmaLLM: join the chat open on the computer (load gives us its history).
                     plasma && joined != null -> {
-                        // Back after a dropped connection, and the computer has moved on: say so.
                         val shown = _state.value.sessionId
-                        startSession(target = joined.sessionId, preferLoad = true, cwd = joined.cwd)
-                        if (shown != null && shown != joined.sessionId) noteMoved(joined.sessionId)
+                        // Protocol 25: back to the chat this screen showed, in its own tab, when a tab
+                        // still has it; the laptop stays as it is. A chat no tab has isn't opened again.
+                        val ownTab = shown?.takeIf { (hello?.protocol ?: 0) >= PlasmaLlm.OWN_TAB }
+                            ?.let { id -> hello?.tabs?.firstOrNull { it.sessionId == id } }
+                        if (ownTab != null) {
+                            startSession(target = ownTab.sessionId, preferLoad = true, cwd = ownTab.cwd)
+                        } else {
+                            // Back after a dropped connection, and the computer has moved on: say so.
+                            startSession(target = joined.sessionId, preferLoad = true, cwd = joined.cwd)
+                            if (shown != null && shown != joined.sessionId) {
+                                noteMoved(joined.sessionId, reason = MoveReason.CHAT_GONE.takeIf { (hello?.protocol ?: 0) >= PlasmaLlm.OWN_TAB })
+                            }
+                        }
                     }
                     plasma -> startSession(target = null, preferLoad = false, cwd = profile.cwd)
                     else -> startSession(resumeSessionId, preferLoad, cwd = startCwd)
@@ -1424,6 +1440,8 @@ class AgentController(
                         loadingEarlier = false,
                     )
                 }
+                // Protocol 25: the tab this screen followed was in use, so the computer's tabs stay as they were.
+                if (plasma && setup.newTab) _state.update { Transcript.addNote(it, "Opened in a new tab on the computer.") }
             } catch (e: RpcException) {
                 val elsewhere = if (plasma && target != null) OpenElsewhere.parse(e, target, cwd) else null
                 if (e.code == RpcErrorCodes.AUTH_REQUIRED && !plasma) {
@@ -1696,6 +1714,7 @@ class AgentController(
                     } else if (moved) {
                         noteMoved(target.sessionId, stillWorking)
                     }
+                    moveReason = null
                 }
                 // The computer may have moved on again while we were loading.
                 if (needsFollow()) followHost()
@@ -1708,7 +1727,7 @@ class AgentController(
          * opened it). [stillWorking] is the chat left (id and title) when its turn goes on
          * in its PlasmaLLM tab.
          */
-        private fun noteMoved(sessionId: String, stillWorking: Pair<String, String?>? = null) {
+        private fun noteMoved(sessionId: String, stillWorking: Pair<String, String?>? = null, reason: MoveReason? = null) {
             val s = _state.value
             if (s.sessionId != sessionId) return
             val title = host?.takeIf { it.sessionId == sessionId }?.title ?: s.sessionTitle
@@ -1716,7 +1735,15 @@ class AgentController(
             val working = stillWorking?.let { (_, left) ->
                 " " + (left?.let { "“$it”" } ?: "The chat you were on") + " is still working in its tab."
             } ?: ""
-            _state.update { Transcript.addNote(it, "The computer is on $what now, so this screen moved there too.$working") }
+            val why = reason ?: moveReason
+            moveReason = null
+            val text = when (why) {
+                MoveReason.TAB_CLOSED -> "The tab you were on was closed on the computer, so this screen moved to $what."
+                MoveReason.TAB_REPLACED -> "The computer opened $what in the tab you were on, so this screen shows it now."
+                MoveReason.CHAT_GONE -> "The chat you had open isn't in a tab on the computer any more, so this screen shows $what."
+                null -> "The computer is on $what now, so this screen moved there too.$working"
+            }
+            _state.update { Transcript.addNote(it, text) }
         }
 
         private fun needsFollow(): Boolean {
@@ -1766,6 +1793,12 @@ class AgentController(
             when (val event = PlasmaEvent.parse(method, params)) {
                 is PlasmaEvent.State -> onHostState(event.chat, event.tabletTools, event.tabs)
                 is PlasmaEvent.Turn -> onHostTurn(event)
+                // 🛑 or "let the tablet go on" in a chat this screen doesn't show (protocol 25):
+                // the hold covers every tab's agent.
+                is PlasmaEvent.PersonMessage -> if (event.sessionId != _state.value.sessionId) {
+                    holdIfAsked(event.text)
+                    releaseIfAsked(event.text, elsewhere = true)
+                }
                 is PlasmaEvent.TodoChanged -> if (_state.value.todo?.let { samePath(it.cwd, event.cwd) } == true) refreshTodo()
                 is PlasmaEvent.PermissionResolved -> {
                     // Answered on the computer or another device (or dropped): close ours. Our
@@ -1833,7 +1866,17 @@ class AgentController(
             // An empty id means PlasmaLLM is switching chats, and the next state names the new one;
             // or (protocol 15) the tab in front has no chat: its agent is starting, or couldn't.
             // Nothing to follow, but the tabs count: the starting one is listed.
-            val agentBefore = _state.value.frontAgentId
+            val agentBefore = _state.value.followedAgentId
+            // Protocol 25: this screen moves only when its own tab changes under it.
+            val tabBefore = _state.value.plasmaLlm?.chat?.tabId?.takeIf { _state.value.ownTabs }
+            if (tabBefore != null && tabs != null && tabs.none { it.tabId == tabBefore }) {
+                moveReason = MoveReason.TAB_CLOSED
+            } else if (
+                tabBefore != null && chat.tabId == tabBefore && chat.sessionId.isNotEmpty() &&
+                _state.value.sessionId.let { it != null && it != chat.sessionId } && !_state.value.startingSession
+            ) {
+                moveReason = MoveReason.TAB_REPLACED
+            }
             if (chat.sessionId.isEmpty()) {
                 _state.update { s ->
                     s.copy(plasmaLlm = s.plasmaLlm?.copy(tabletTools = tabletTools ?: s.plasmaLlm.tabletTools, tabs = tabs ?: s.plasmaLlm.tabs))
@@ -1863,7 +1906,7 @@ class AgentController(
          */
         private fun relistIfAgentChanged(agentBefore: String?) {
             val now = _state.value
-            val agentNow = now.frontAgentId
+            val agentNow = now.followedAgentId
             val cwd = now.pastSessionsCwd
             if (agentBefore == null || agentNow == null || agentBefore == agentNow || cwd == null) return
             _state.update { it.copy(pastSessions = null, pastSessionsError = null) }
@@ -1872,8 +1915,10 @@ class AgentController(
 
         private fun onHostTurn(turn: PlasmaEvent.Turn) {
             // Set for the turn's own message, which follows; cleared when it ends, so a message
-            // whose turn wasn't said to be a person's never counts as one.
-            turnByUser = turn.byUser
+            // whose turn wasn't said to be a person's never counts as one. Only the shown chat's:
+            // from protocol 25 every tab's turns come, and another's must not change it.
+            val shownNow = _state.value.sessionId
+            if (shownNow == null || shownNow == turn.sessionId) turnByUser = turn.byUser
             // Whichever chat it's in: a message a person sent lets the tablet go on after a Stop.
             if (turn.byUser) userTurn()
             val s = _state.value
@@ -1985,4 +2030,16 @@ class AgentController(
             return AgentController(scope, version) { profile, listener -> WebSocketTransport(http, profile.url, profile.token, listener) }
         }
     }
+}
+
+/** Why a screen following its own PlasmaLLM tab (protocol 25) moved to another chat. */
+private enum class MoveReason {
+    /** Its tab was closed on the computer, and it went to the front tab. */
+    TAB_CLOSED,
+
+    /** The computer opened another chat in its tab. */
+    TAB_REPLACED,
+
+    /** Back after a dropped connection, no tab has its chat any more. */
+    CHAT_GONE,
 }

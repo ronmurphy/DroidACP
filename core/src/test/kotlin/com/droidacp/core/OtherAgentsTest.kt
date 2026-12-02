@@ -92,7 +92,7 @@ class OtherAgentsTest {
         assertEquals(PlasmaLlm.PROTOCOL.toLong(), host.initParams?.obj("_meta")?.obj("plasmallm")?.long("protocol"), "DroidACP says which it speaks")
         assertTrue(PlasmaLlm.PROTOCOL >= PlasmaLlm.AGENTS)
         assertTrue(c.state.value.offersAgents)
-        assertEquals(PlasmaLlm.CLAUDE, c.state.value.frontAgentId)
+        assertEquals(PlasmaLlm.CLAUDE, c.state.value.followedAgentId)
         assertEquals("t1", c.state.value.shownTab?.tabId)
 
         c.refreshAgents()
@@ -129,7 +129,7 @@ class OtherAgentsTest {
         host.answerNewTab()
         val s = c.waitFor("Codex's chat") { it.sessionId == "codex-1" && !it.startingSession }
         assertNull(s.startingAgent)
-        assertEquals("codex-acp", s.frontAgentId)
+        assertEquals("codex-acp", s.followedAgentId)
         assertEquals("Codex", s.agentName)
         assertFalse(s.busy, "Claude's turn goes on in its own tab, not here")
         assertTrue(s.otherTabs.single().busy, "…and it's still working there")
@@ -210,7 +210,7 @@ class OtherAgentsTest {
         c.waitFor("Claude's chats") { it.pastSessions?.map { p -> p.sessionId } == listOf("chat-a", "chat-old") }
         assertNull(c.showTab("t3"))
         val s = c.waitFor("Codex's chat") { it.sessionId == "codex-old" && !it.startingSession }
-        assertEquals("codex-acp", s.frontAgentId)
+        assertEquals("codex-acp", s.followedAgentId)
         // The Chats panel's list is the front tab's agent's: listed again, never Claude's under Codex's name.
         c.waitFor("Codex's chats") { it.pastSessions?.map { p -> p.sessionId } == listOf("codex-old") }
         assertEquals("That tab isn't open any more.", c.showTab("t9"))

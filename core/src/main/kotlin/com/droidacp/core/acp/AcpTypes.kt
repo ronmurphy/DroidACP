@@ -193,6 +193,8 @@ data class SessionSetup(
     val tabId: String? = null,
     /** How much of a loaded chat's history came (protocol 22); null when PlasmaLLM didn't say. */
     val history: HistoryPage? = null,
+    /** PlasmaLLM opened a new tab in the back for it (protocol 25, `_meta.plasmallm.newTab`). */
+    val newTab: Boolean = false,
 ) {
     companion object {
         fun parse(sessionId: String, o: JsonObject?): SessionSetup {
@@ -207,6 +209,7 @@ data class SessionSetup(
                 configOptions = o?.arr("configOptions")?.let { arr -> ConfigOption.parseList(arr.mapNotNull { it as? JsonObject }) },
                 tabId = o?.obj("_meta")?.obj("plasmallm")?.str("tabId")?.ifEmpty { null },
                 history = HistoryPage.fromLoad(o),
+                newTab = o?.obj("_meta")?.obj("plasmallm")?.bool("newTab") == true,
             )
         }
     }
