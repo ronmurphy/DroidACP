@@ -311,8 +311,10 @@ data class ChatState(
      * the user is asked first. PlasmaLLM 8 lists its tabs' chats: opening one a tab has only
      * brings that tab to the front, and this chat goes on in its own; any other chat replaces
      * this one. Without that list (another agent, an older PlasmaLLM), any switch mid-turn may.
+     * From protocol 25 nothing stops: a chat no tab has opens in a new tab when this one works.
      */
     fun switchStopsWork(sessionId: String?): Boolean {
+        if (ownTabs) return false
         val tabs = plasmaLlm?.tabs
         val working = busy || tabs?.any { it.front && it.busy } == true
         if (!working) return false
@@ -322,7 +324,10 @@ data class ChatState(
 
     /** PlasmaLLM's other tabs that have a chat (protocol 8): opening one of them stops nothing. */
     val otherTabs: List<PlasmaTab>
-        get() = plasmaLlm?.tabs.orEmpty().filter { !it.front && it.sessionId.isNotEmpty() && it.sessionId != sessionId }
+        get() {
+            val followed = followedTab
+            return plasmaLlm?.tabs.orEmpty().filter { it !== followed && it.sessionId.isNotEmpty() && it.sessionId != sessionId }
+        }
 
     /** The other PlasmaLLM tab that has [sessionId] open, if one does. */
     fun tabWith(sessionId: String): PlasmaTab? = otherTabs.firstOrNull { it.sessionId == sessionId }
@@ -333,8 +338,22 @@ data class ChatState(
     /** The PlasmaLLM tab whose chat is shown here, if its state lists it. */
     val shownTab: PlasmaTab? get() = sessionId?.let { id -> plasmaLlm?.tabs?.firstOrNull { it.sessionId == id } }
 
-    /** The tab in front on the computer: `session/list` and `session/load` go to its agent. */
-    val frontTab: PlasmaTab? get() = plasmaLlm?.tabs?.firstOrNull { it.front }
+    /**
+     * Each device follows its own PlasmaLLM tab (protocol 25): the laptop's front tab and this
+     * screen's chat no longer move each other.
+     */
+    val ownTabs: Boolean get() = isConnected && (plasmaLlm?.protocol ?: 0) >= PlasmaLlm.OWN_TAB
+
+    /**
+     * The tab this screen follows, whose agent `session/list` and `session/load` go to: its own
+     * from protocol 25 (the state's `tabId`), the one in front on the computer before.
+     */
+    val followedTab: PlasmaTab?
+        get() {
+            val tabs = plasmaLlm?.tabs ?: return null
+            val own = plasmaLlm.chat.tabId?.takeIf { ownTabs }?.let { id -> tabs.firstOrNull { it.tabId == id } }
+            return own ?: tabs.firstOrNull { it.front }
+        }
 
     /**
      * Tabs with no chat (protocol 15): one starting its agent, or one whose agent couldn't
@@ -344,10 +363,10 @@ data class ChatState(
         get() = if (!offersAgents) emptyList() else plasmaLlm?.tabs.orEmpty().filter { it.sessionId.isEmpty() && it.tabId != null }
 
     /**
-     * The agent of the tab in front (protocol 15), whose chats the Chats panel lists: null
-     * when PlasmaLLM doesn't say, as before protocol 15, when every tab ran Claude.
+     * The agent of the tab this screen follows (protocol 15), whose chats the Chats panel lists:
+     * null when PlasmaLLM doesn't say, as before protocol 15, when every tab ran Claude.
      */
-    val frontAgentId: String? get() = if (offersAgents) frontTab?.agentId else null
+    val followedAgentId: String? get() = if (offersAgents) followedTab?.agentId else null
 
     /**
      * The agent whose tab must be in front to open [bookmark] (protocol 15), when the tab in front
@@ -356,9 +375,23 @@ data class ChatState(
      * has it open (opening it brings that tab to the front).
      */
     fun agentNeededFor(bookmark: ChatBookmark): String? {
-        val front = frontAgentId ?: return null
+        // From protocol 25 the load carries the chat's agent (loadAgentFor), and PlasmaLLM opens
+        // it in a tab of that agent's, in the back.
+        if (ownTabs) return null
+        val front = followedAgentId ?: return null
         if (tabWith(bookmark.sessionId) != null) return null
         return (bookmark.agentId ?: PlasmaLlm.CLAUDE).takeIf { it != front }
+    }
+
+    /**
+     * The agent a load of [sessionId] must name (protocol 25, `_meta.plasmallm.agent`): the
+     * chat's [agentId] (Claude's if not saved), when the tab this screen follows runs another
+     * and no tab has the chat; PlasmaLLM then opens it in a new tab of that agent's, in the back.
+     */
+    fun loadAgentFor(sessionId: String, agentId: String?): String? {
+        if (!ownTabs || tabWith(sessionId) != null) return null
+        val followed = followedAgentId ?: return null
+        return (agentId ?: PlasmaLlm.CLAUDE).takeIf { it != followed }
     }
 
     /** A tab in the back with a chat whose agent is [agentId], to bring to the front for its chats. */
@@ -380,7 +413,7 @@ data class ChatState(
      * which agent it runs (protocol 15).
      */
     private val chatTab: PlasmaTab?
-        get() = if (!offersAgents) null else (shownTab ?: frontTab)?.takeIf { it.agentId != null }
+        get() = if (!offersAgents) null else (shownTab ?: followedTab)?.takeIf { it.agentId != null }
 
     /**
      * Who the open chat is with. With PlasmaLLM 15, its tab's agent ("Claude Agent", "Codex"),

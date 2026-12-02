@@ -76,7 +76,9 @@ data class ChatsPanel(
  * switch to a chat (null: a new one), asking first if that stops the agent's work.
  * With PlasmaLLM 8 the other tabs' chats come first: opening one stops nothing. With
  * PlasmaLLM 15 a new tab can run another agent ([AgentPicker]), each tab says its agent and
- * can be closed, and a bookmarked chat opens only when its agent's tab is in front.
+ * can be closed, and a bookmarked chat opens only when its agent's tab is in front. With
+ * PlasmaLLM 25 this screen follows its own tab: opening a chat leaves the computer's front tab
+ * alone, and another agent's bookmark opens in a tab of its own.
  */
 @Composable
 fun ChatsSheet(
@@ -122,9 +124,9 @@ fun ChatsSheet(
         actions.listChats(path)
     }
 
-    fun openChat(sessionId: String, cwd: String?) {
+    fun openChat(sessionId: String, cwd: String?, agentId: String? = null) {
         onDismiss()
-        onSwitch(sessionId) { actions.openChat(sessionId, cwd) }
+        onSwitch(sessionId) { actions.openChat(sessionId, cwd, agentId) }
     }
 
     // A bookmarked chat may have been deleted since. Opening a chat that's gone makes
@@ -136,14 +138,17 @@ fun ChatsSheet(
             otherAgent = b to needed
             return
         }
-        if (!state.capabilities.listSessions) return openChat(b.sessionId, b.cwd)
+        // PlasmaLLM 25: another agent's chat opens in a tab of its own, in the back. This tab's
+        // agent can't say whether it still exists.
+        if (state.loadAgentFor(b.sessionId, b.agentId) != null) return openChat(b.sessionId, b.cwd, b.agentId)
+        if (!state.capabilities.listSessions) return openChat(b.sessionId, b.cwd, b.agentId)
         checking = b.sessionId
         checkFailed = null
         scope.launch {
             val exists = actions.chatExists(b.sessionId, b.cwd)
             checking = null
             when (exists) {
-                true -> openChat(b.sessionId, b.cwd)
+                true -> openChat(b.sessionId, b.cwd, b.agentId)
                 false -> gone = b
                 null -> checkFailed = b.sessionId
             }
@@ -168,7 +173,7 @@ fun ChatsSheet(
                     },
                     trailingContent = {
                         BookmarkButton(saved) {
-                            actions.toggleBookmark(current, state.folder ?: "", state.sessionTitle, state.shownTab?.agentId ?: state.frontAgentId)
+                            actions.toggleBookmark(current, state.folder ?: "", state.sessionTitle, state.shownTab?.agentId ?: state.followedAgentId)
                         }
                     },
                 )
@@ -210,7 +215,12 @@ fun ChatsSheet(
             }
             if (isPlasma) {
                 Text(
-                    "Opening a chat here opens it in PlasmaLLM on the computer too.",
+                    // PlasmaLLM 25: this screen has its own tab; the computer's front tab stays put.
+                    if (state.ownTabs) {
+                        "Opening a chat here doesn't change what the computer shows."
+                    } else {
+                        "Opening a chat here opens it in PlasmaLLM on the computer too."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -239,6 +249,8 @@ fun ChatsSheet(
                                         otherThanClaude(state, tab),
                                         tab.cwd.ifEmpty { null }?.let(::shortFolder),
                                         if (tab.busy) "working" else "idle",
+                                        // PlasmaLLM 25: the computer's front tab can be another tab than this screen's.
+                                        "on the computer's screen".takeIf { tab.front && state.ownTabs },
                                         "no tablet".takeIf { tab.tabletTools == false && state.plasmaLlm?.tabletTools == true },
                                     ).joinToString(" · "),
                                 )
@@ -303,8 +315,8 @@ fun ChatsSheet(
                 }
 
                 item(key = "listed") {
-                    // Each agent keeps its own chats: the list is the front tab's agent's (PlasmaLLM 15).
-                    val whose = state.frontAgentId?.takeIf { it != PlasmaLlm.CLAUDE }?.let { "${state.nameOfAgent(it)}'s chats" } ?: "Chats"
+                    // Each agent keeps its own chats: the list is the followed tab's agent's (PlasmaLLM 15).
+                    val whose = state.followedAgentId?.takeIf { it != PlasmaLlm.CLAUDE }?.let { "${state.nameOfAgent(it)}'s chats" } ?: "Chats"
                     SectionHeader(if (panel.showFolders && folder.isNotBlank()) "$whose in ${shortFolder(folder)}" else whose)
                 }
                 if (panel.browse != null && state.capabilities.listSessions) {
@@ -333,7 +345,7 @@ fun ChatsSheet(
                             supportingContent = {
                                 Text(listOfNotNull(session.updatedAt?.replace('T', ' ')?.take(16), "open now".takeIf { isOpen }, inTab(state, session.sessionId)).joinToString(" · "))
                             },
-                            trailingContent = { BookmarkButton(saved) { actions.toggleBookmark(session.sessionId, cwd, session.title, state.frontAgentId) } },
+                            trailingContent = { BookmarkButton(saved) { actions.toggleBookmark(session.sessionId, cwd, session.title, state.followedAgentId) } },
                             modifier = Modifier.clickable(enabled = !isOpen && state.canSwitchChats) { openChat(session.sessionId, cwd) },
                         )
                     }
@@ -393,7 +405,7 @@ fun ChatsSheet(
 
     otherAgent?.let { (b, needed) ->
         val name = state.nameOfAgent(needed)
-        val front = state.frontAgentId?.let(state::nameOfAgent) ?: "another agent"
+        val front = state.followedAgentId?.let(state::nameOfAgent) ?: "another agent"
         val tab = state.tabRunning(needed)
         val startable = state.plasmaAgents?.firstOrNull { it.id == needed && it.ready }?.takeIf { tab == null && !actions.mustAskFor(it) }
         AlertDialog(

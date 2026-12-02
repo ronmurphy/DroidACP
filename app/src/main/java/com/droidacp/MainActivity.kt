@@ -243,10 +243,10 @@ class MainActivity : ComponentActivity() {
 
                 override fun listChats(cwd: String?) = controller.refreshPastSessions(cwd)
 
-                override fun openChat(sessionId: String, cwd: String?) {
+                override fun openChat(sessionId: String, cwd: String?, agentId: String?) {
                     attachments.clear()
                     rememberFolder(cwd)
-                    controller.openPastSession(sessionId, cwd)
+                    controller.openPastSession(sessionId, cwd, agentId)
                 }
 
                 override suspend fun chatExists(sessionId: String, cwd: String) = controller.chatExists(sessionId, cwd)

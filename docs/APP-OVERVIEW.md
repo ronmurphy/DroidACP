@@ -575,6 +575,25 @@ changes go through it, with a version bump. DroidACP's side:
     (`BlastReport.fromMessage`, `ChatView.toldCards`), with "Not a problem" only from 24,
     by the key PlasmaLLM documents (file, name and reason). Tests: `BlastTest`, and two
     in `PlasmaLlmTest`.
+- **Each device follows its own tab** (protocol 25, `PlasmaLlm.OWN_TAB`; PlasmaLLM's
+  docs/device-own-tab.md, the user's wish of 2026-12-02 to watch one chat on the laptop and
+  another on the phone). Only when both ends say 25 (`ChatState.ownTabs`); before, devices
+  follow the laptop's front tab as described above. `_plasmallm/state` is this device's: its
+  chat is its own tab's, `PlasmaChat.tabId` names that tab, and `ChatState.followedTab` (the
+  front tab before 25) is the tab whose agent `session/list` and `session/load` go to
+  (`followedAgentId`); `otherTabs` are all the others, the laptop's front one included, and
+  `switchStopsWork` is false, as nothing stops. A load of another agent's bookmarked chat
+  names that agent (`loadAgentFor`, `_meta.plasmallm.agent`), and PlasmaLLM opens it in a tab
+  of its own in the back; an answer with `newTab` adds "Opened in a new tab on the computer".
+  The screen moves only when its own tab changes under it (`AgentController.onHostState`
+  sets `MoveReason`: the tab closed, i.e. its `tabId` is gone from `tabs`, or another chat
+  was opened in it; `noteMoved` says which). After a dropped connection it loads the chat it
+  showed if a tab still has it, else the front tab's, saying the chat is no longer in a tab.
+  Every tab's `_plasmallm/turn` comes with its `tabId`: only the shown chat's sets
+  `turnByUser`, any person's still lets the tablet go on after a Stop (`userTurn`). The
+  tablet's connection gets `_plasmallm/person_message` for a person's message in a chat it
+  doesn't show, checked by `holdIfAsked` and `releaseIfAsked`, so a 🛑 in any tab holds the
+  tablet. Tests: `OwnTabTest`.
 - **PlasmaLLM's own messages** (docs/companion-protocol.md, "How PlasmaLLM shows its own
   messages"; the user's option C, 2026-12-01): what PlasmaLLM sends the agent by itself,
   often steered into its turn, never shows as the user's. `PlasmaNote` knows each by how it

@@ -102,7 +102,8 @@ interface ChatActions {
 
     /** List [cwd]'s chats for the Chats panel (null: the open chat's folder). */
     fun listChats(cwd: String?)
-    fun openChat(sessionId: String, cwd: String?)
+    /** [agentId]: the chat's agent, when it's known (a bookmark's); PlasmaLLM 25 opens it in a tab of that agent's. */
+    fun openChat(sessionId: String, cwd: String?, agentId: String? = null)
 
     /** Whether the agent still lists [sessionId] in [cwd] (null: it couldn't be checked). */
     suspend fun chatExists(sessionId: String, cwd: String): Boolean?
