@@ -42,8 +42,8 @@ sealed interface ChatItem {
      * purple, "You – while it worked". [waiting]: sent from here while the agent worked, kept by
      * PlasmaLLM until the turn ends; the prompt it then goes as replaces it. [blastTold]: PlasmaLLM
      * telling the agent what blast_radius found ([BlastReport.isMessage]); shown folded to a line,
-     * under its card. [plasmaNote]: another of PlasmaLLM's messages to the agent, its warnings,
-     * shown folded to a line too.
+     * under its card. [plasmaNote]: another of PlasmaLLM's own messages to the agent (its warnings,
+     * the code map's answer, the tour, a wake-up), shown with its badge, folded or whole.
      */
     data class User(
         override val key: Long,

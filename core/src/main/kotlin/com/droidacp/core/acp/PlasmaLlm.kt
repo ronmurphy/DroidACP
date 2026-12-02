@@ -298,34 +298,95 @@ object PlasmaLlm {
 
 
 /**
- * PlasmaLLM's own messages to the agent that devices fold to one line, as PlasmaLLM's window
- * does, known by how they start ([prefix]), with the window's line ([title]). Its warnings
- * (PlasmaLLM's item 45): the chat's context, and the Claude plan's 5-hour session or week, past
- * 80%. They usually go in while the agent works, steered, but they aren't the user's.
+ * PlasmaLLM's own messages to the agent, known by how they start ([prefix]), as its window knows
+ * them (docs/companion-protocol.md, "How PlasmaLLM shows its own messages"): shown with its
+ * "Plasma LLM" badge, never as the user's, even when they went in while the agent worked.
+ * [folded] ones are one line ([line]) that opens on a tap: its warnings past 80% (the chat's
+ * context, the Claude plan's 5-hour session or week), the code map's answer to the agent's second
+ * search for a name, and the tour an agent new to the project gets. The rest (a wake-up, the
+ * message after restart_app, the scheduled restart's) show whole, "sent automatically".
+ * blast_radius's is [BlastReport]'s, with its own card.
  */
-enum class PlasmaNote(val prefix: String) {
+enum class PlasmaNote(val prefix: String, val folded: Boolean = true) {
     CONTEXT("[From Plasma LLM] This chat's context is at about "),
     PLAN("[From Plasma LLM] The Claude plan's "),
+    SEARCH("[From Plasma LLM] You searched for "),
+    TOUR("[Welcome to Plasma LLM] "),
+    WAKE("Plasma LLM woke you, as you asked with wake_me", folded = false),
+    RESTART("Plasma LLM restarted, as you asked with restart_app", folded = false),
+    // Last, as the others start the same way: the rest of its messages.
+    OTHER("[From Plasma LLM] ", folded = false),
     ;
+
+    /** The folded line after the badge, as the window has it ("told the agent: this chat is 92% full"); null if it isn't folded. */
+    fun line(text: String): String? = when (this) {
+        CONTEXT, PLAN -> usageLine(text)
+        SEARCH -> searchLine(text)
+        TOUR -> "gave the agent a short tour"
+        WAKE, RESTART, OTHER -> null
+    }
+
+    /** Its words, without the "[From Plasma LLM] " or "[Welcome to Plasma LLM] " it starts with. */
+    fun body(text: String): String = (if (this == TOUR) text.removePrefix(prefix) else text.removePrefix(OTHER.prefix)).trim()
 
     companion object {
         // As PlasmaLLM's window reads them (usageFacts in its utils.js).
         private val chatShare = Regex("This chat's context is at about \\S+ tokens, (\\d+)% of the way to ")
         private val planShare = Regex("The Claude plan's (.+?) is at (\\d+)%")
 
-        fun of(text: String): PlasmaNote? = entries.firstOrNull { text.startsWith(it.prefix) }
+        // The code map's answer, as the window reads it (searchFacts in its utils.js): "`save_store`
+        // (def) is defined at store.py:1-2 and used 3 times in 2 files: app.py, cli.py (by name)."
+        private val searchName = Regex("`([^`]+)` \\(")
+        private val definedAt = Regex("is defined at (\\S+?):(\\d+)")
+        private val definedTimes = Regex("is defined (\\d+) times")
+        private val usedIn = Regex("used (\\d+) times? in (\\d+) files?")
+        private val namedIn = Regex("never called but named in (\\d+) files?")
+
+        /** Which of PlasmaLLM's messages [text] is, if it's one; not blast_radius's, which has its own. */
+        fun of(text: String): PlasmaNote? =
+            if (BlastReport.isMessage(text)) null else entries.firstOrNull { text.startsWith(it.prefix) }
 
         /**
-         * The folded line for a warning's [text], as PlasmaLLM's window has it: the chat's share,
-         * then each of the plan's windows, so both show when one message has both ("Plasma LLM
-         * told the agent: this chat is 84% full · the plan's 5-hour session is at 85%").
+         * The line for the chat's digest and the home screen's widget, where there's no badge:
+         * "Plasma LLM told the agent: this chat is 84% full · the plan's 5-hour session is at 85%",
+         * or for one shown whole, its words.
          */
         fun title(text: String): String {
+            val note = of(text) ?: return text.trim()
+            val line = note.line(text) ?: return note.body(text)
+            return if (note == SEARCH) "Plasma LLM gave the agent $line" else "Plasma LLM $line"
+        }
+
+        /** The chat's share, then each of the plan's windows, so both show when one message has both. */
+        private fun usageLine(text: String): String {
             val facts = buildList {
                 chatShare.find(text)?.let { add("this chat is ${it.groupValues[1]}% full") }
                 planShare.findAll(text).forEach { add("the plan's ${it.groupValues[1]} is at ${it.groupValues[2]}%") }
             }
-            return if (facts.isEmpty()) "Plasma LLM told the agent about its usage" else "Plasma LLM told the agent: " + facts.joinToString(" · ")
+            return if (facts.isEmpty()) "told the agent about its usage" else "told the agent: " + facts.joinToString(" · ")
+        }
+
+        /** "code_map's answer: save_store · store.py:1 · 3 uses in 2 files", as the window folds it. */
+        private fun searchLine(text: String): String {
+            val name = searchName.find(text)?.groupValues?.get(1) ?: return "gave the agent the code map's answer"
+            val facts = mutableListOf(name)
+            val one = definedAt.find(text)
+            val several = definedTimes.find(text)?.groupValues?.get(1)?.toInt()
+            when {
+                one != null -> facts += one.groupValues[1].substringAfterLast('/') + ":" + one.groupValues[2]
+                several != null && several > 0 -> facts += if (several == 1) "defined once" else "defined $several times"
+            }
+            val used = usedIn.find(text)
+            val named = namedIn.find(text)?.groupValues?.get(1)?.toInt()
+            when {
+                used != null -> {
+                    val (uses, files) = used.groupValues.drop(1).map { it.toInt() }
+                    if (uses > 0) facts += (if (uses == 1) "1 use" else "$uses uses") + " " + (if (files == 1) "in 1 file" else "in $files files")
+                }
+                named != null && named > 0 -> facts += if (named == 1) "named in 1 file" else "named in $named files"
+                "used nowhere else" in text -> facts += "no other uses"
+            }
+            return "code_map's answer: " + facts.joinToString(" · ")
         }
     }
 }

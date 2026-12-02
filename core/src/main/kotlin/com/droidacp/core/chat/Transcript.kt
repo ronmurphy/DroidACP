@@ -184,10 +184,11 @@ object Transcript {
                 is ContentBlock.Text -> last.copy(text = last.text + content.text)
                 else -> last.copy(attachments = last.attachments + content)
             }
-            // One marked chunk marks the whole message. blast_radius's, and PlasmaLLM's warnings, are
-            // known by their start, which may come in more than one chunk.
+            // One marked chunk marks the whole message. blast_radius's, and PlasmaLLM's other
+            // messages, are known by their start, which may come in more than one chunk: read
+            // again as it grows ("[From Plasma LLM] " alone is one, a warning once it says so).
             val blastTold = last.blastTold || (state.plasmaLlm != null && BlastReport.isMessage(updated.text))
-            val plasmaNote = last.plasmaNote ?: state.plasmaLlm?.let { PlasmaNote.of(updated.text) }
+            val plasmaNote = if (blastTold) null else state.plasmaLlm?.let { PlasmaNote.of(updated.text) }
             return state.copy(
                 items = state.items.dropLast(1) +
                     updated.copy(remote = last.remote || remote, steered = last.steered || steered, blastTold = blastTold, plasmaNote = plasmaNote),
