@@ -166,6 +166,9 @@ interface ChatActions {
     /** "Show the open chat on TabDesk's desktop" (the people link). */
     fun setShowOnTabDesk(on: Boolean)
 
+    /** "Show labels by the usage bars", for every agent on this device. */
+    fun setUsageLabels(on: Boolean)
+
     /** The open chat's earlier messages, above what's shown (protocol 22). */
     fun loadEarlier()
 
@@ -202,6 +205,8 @@ fun ChatScreen(
     historyLimit: Int? = PlasmaLlm.DEFAULT_HISTORY,
     /** "Show the open chat on TabDesk's desktop", for Session settings; null: TabDesk isn't installed. */
     showOnTabDesk: Boolean? = null,
+    /** "Show labels by the usage bars" under the message box. */
+    usageLabels: Boolean = true,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var confirmRelease by remember { mutableStateOf(false) }
@@ -333,6 +338,7 @@ fun ChatScreen(
                 onSent = { scope.launch { follower.scrollToEnd() } },
                 onReleaseTablet = { confirmRelease = true },
                 onOpenContext = { settingsAtContext = true; settingsOpen = true },
+                usageLabels = usageLabels,
                 )
             }
         },
@@ -407,7 +413,7 @@ fun ChatScreen(
         val tool = state.items.lastOrNull { it is ChatItem.Tool && it.call.id == permission.toolCallId } as? ChatItem.Tool
         PermissionDialog(permission, tool?.call, onAnswer = { optionId -> actions.answerPermission(permission.requestId, optionId) })
     }
-    if (settingsOpen) SessionSettingsSheet(state, actions, developer, historyLimit, showOnTabDesk, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
+    if (settingsOpen) SessionSettingsSheet(state, actions, developer, historyLimit, showOnTabDesk, usageLabels, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
     if (state.todo != null) TodoSheet(state, actions, onDismiss = actions::closeTodo)
     if (chatsOpen) ChatsSheet(state, chats, actions, onSwitch = { id, go -> switchChat(id, go) }, onDismiss = { chatsOpen = false })
     // Under the stop question: answering it ("Keep working") brings this one back.

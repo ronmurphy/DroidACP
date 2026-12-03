@@ -371,7 +371,8 @@ sealed interface SessionUpdate {
     data class ModeChanged(val modeId: String) : SessionUpdate
     data class ConfigOptionsChanged(val options: List<ConfigOption>) : SessionUpdate
     data class SessionInfoChanged(val title: String?, val updatedAt: String?) : SessionUpdate
-    data class Usage(val used: Long, val size: Long, val costAmount: Double?, val costCurrency: String?) : SessionUpdate
+    /** `usage_update`; [plan]: the Claude plan's use, from Claude's `_meta["_claude/rateLimit"]`. */
+    data class Usage(val used: Long, val size: Long, val costAmount: Double?, val costCurrency: String?, val plan: PlanUse? = null) : SessionUpdate
     data class Notice(val severity: String, val title: String, val description: String?) : SessionUpdate
     data class Compaction(val id: String, val status: String, val error: String?) : SessionUpdate
     data class Unknown(val type: String) : SessionUpdate
@@ -409,7 +410,10 @@ sealed interface SessionUpdate {
             "session_info_update" -> SessionInfoChanged(o.str("title"), o.str("updatedAt"))
             "usage_update" -> {
                 val cost = o.obj("cost")
-                Usage(o.long("used") ?: 0, o.long("size") ?: 0, cost?.double("amount"), cost?.str("currency"))
+                Usage(
+                    o.long("used") ?: 0, o.long("size") ?: 0, cost?.double("amount"), cost?.str("currency"),
+                    PlanUse.parseRateLimit(o.obj("_meta")?.obj("_claude/rateLimit")),
+                )
             }
             "notice" -> Notice(o.str("severity") ?: "info", o.str("title") ?: "", o.str("description"))
             "compaction_update" -> Compaction(o.str("compactionId") ?: "", o.str("status") ?: "", o.str("error"))

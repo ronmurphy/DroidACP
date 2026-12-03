@@ -584,14 +584,28 @@ changes go through it, with a version bump. DroidACP's side:
     in `PlasmaLlmTest`.
 - **The prompt-cache meter** (protocol 26, `PlasmaCache`; the user's go, 2026-12-03, in
   PlasmaLLM's design). Each Claude tab in `_plasmallm/state`'s `tabs` has `cache {coldAt,
-  ttl, tokens}`, left out for other agents, before a chat's first request and after a
-  compaction. `StripPerson.cache` carries it; `CacheMeter.of` says how many of the six
+  ttl, tokens}`, left out for other agents and before a chat's first request (and, before
+  protocol 27, after a compaction; from 27 a compacted chat's comes cold, `compacted: true`,
+  which the phone needs nothing for). `StripPerson.cache` carries it; `CacheMeter.of` says how many of the six
   10-minute blocks are lit, or cold, and `nextChange` when to look again, so the phone counts
   down from `coldAt` on its own clock with no new state. PeopleStrip draws it over the bar's
   top row (`drawCacheMeter`): spent blocks `#3e3e46`, a device pixel's gap `#26262c` between
   blocks, and once cold the row `#c8e6ff` with three plus-shaped sparkles `#6fb7ec` 3 sprite
   pixels above it (clear of the seated poses' chair legs). TalkBack hears it too. Tests:
   `CacheMeterTest`.
+- **The Claude plan's use** (protocol 28, `PlanUse`; the user's request and pick, option B,
+  2026-12-03). `_plasmallm/state` has `plan {session, sessionResetsAt, week, weekResetsAt}`
+  (percents, ms), the whole account's; a Claude reply's `usage_update` has the same in
+  `_meta["_claude/rateLimit"].unifiedWindows` (`five_hour`, `seven_day`: fractions, seconds),
+  which works with any Claude agent and an older PlasmaLLM. Both merge into `ChatState.plan`
+  window by window (a window not reported keeps the last); it stays across chats and goes
+  with another profile. Composer's `UsageBar` shows "Chat N%", "5 h N%" and "Week N%" side by
+  side (labels can be switched off in the context panel, `ViewSettings.usageLabels`), each in
+  `usageColor` (option A, the user's pick: the theme's colour, amber from 80%, or 60% for
+  Chat, red from 95%); with the plan known, each keeps its slot, a Spacer where one is missing.
+  The context panel's switches (`SwitchRow`) turn on a tap anywhere on their line; past its `resetsAt` a window counts as 0
+  (`PlanWindow.percentAt`, redrawn at the reset by `rememberResetClock`). The context panel
+  has a "Claude plan" section with the reset times. Tests: `PlanUseTest`.
 - **Each device follows its own tab** (protocol 25, `PlasmaLlm.OWN_TAB`; PlasmaLLM's
   docs/device-own-tab.md, the user's wish of 2026-12-02 to watch one chat on the laptop and
   another on the phone). Only when both ends say 25 (`ChatState.ownTabs`); before, devices
@@ -939,7 +953,7 @@ Roughly in order of value:
 | The PlasmaLLM companion | `core/.../acp/PlasmaLlm.kt`, the `plasma` parts of `AgentController.kt` (+ `PlasmaLlmTest`) |
 | Picking a transport per agent | `app/.../DroidAcpApp.kt` (`transportFactory`) |
 | The add/edit agent form | `app/.../ui/ProfilesScreen.kt`, `FolderPicker.kt` |
-| The message box, its one button (Send, microphone, Stop, Halt) and the context bar | `app/.../ui/Composer.kt` |
+| The message box, its one button (Send, microphone, Stop, Halt) and the usage bars (context, plan) | `app/.../ui/Composer.kt` |
 | The microphone and "Read aloud" | `app/.../ui/Voice.kt`, `VoicePicker.kt` (the voice and speed), `VoiceIcons.kt`, `core/.../chat/SpeakableText.kt` |
 | Pictures full screen, zoomable; Save and Share | `app/.../ui/ImageViewer.kt`, `PictureActions.kt`, `core/.../chat/PictureFile.kt` |
 | The Pixel People | `core/.../people/` and `sprites.txt`, `app/.../ui/PeopleStrip.kt`, `tools/pixelpeople/preview.py` (see `docs/PIXEL-PEOPLE.md`) |

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -116,6 +118,8 @@ fun SessionSettingsSheet(
     historyLimit: Int?,
     /** "Show the open chat on TabDesk's desktop"; null: TabDesk isn't installed, so it isn't shown. */
     showOnTabDesk: Boolean?,
+    /** "Show labels by the usage bars" under the message box. */
+    usageLabels: Boolean,
     /** Opened from the context bar: scrolled to "Context", near the end. */
     atContext: Boolean = false,
     onDismiss: () -> Unit,
@@ -165,16 +169,12 @@ fun SessionSettingsSheet(
 
             if (showOnTabDesk != null) {
                 SectionTitle("TabDesk's desktop")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Show the open chat on TabDesk's desktop", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "TabDesk's Pixel Person shows the chat open here: its look, what it's doing and the tool it's using.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Switch(checked = showOnTabDesk, onCheckedChange = { actions.setShowOnTabDesk(it) })
-                }
+                SwitchRow(
+                    "Show the open chat on TabDesk's desktop",
+                    "TabDesk's Pixel Person shows the chat open here: its look, what it's doing and the tool it's using.",
+                    checked = showOnTabDesk,
+                    onChange = actions::setShowOnTabDesk,
+                )
                 Text("For every agent on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
@@ -206,14 +206,13 @@ fun SessionSettingsSheet(
                             }
                         }
                     }
-                    is ConfigOption.Toggle -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(option.name, style = MaterialTheme.typography.titleSmall)
-                            val description = option.description
-                            if (description != null) Text(description, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = option.currentValue, onCheckedChange = { actions.setConfig(option, it) })
-                    }
+                    is ConfigOption.Toggle -> SwitchRow(
+                        option.name,
+                        option.description,
+                        checked = option.currentValue,
+                        onChange = { actions.setConfig(option, it) },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
             }
 
@@ -224,6 +223,28 @@ fun SessionSettingsSheet(
                 LinearProgressIndicator(progress = { usage.fraction }, modifier = Modifier.fillMaxWidth())
                 val cost = usage.costAmount
                 if (cost != null) Text("Cost so far: ${String.format("%.4f", cost)} ${usage.costCurrency ?: ""}", style = MaterialTheme.typography.bodySmall)
+            }
+
+            val plan = state.plan
+            if (plan != null) {
+                val now = rememberResetClock(plan)
+                SectionTitle("Claude plan")
+                Text("Your whole account's use, as claude.ai shows it.", style = MaterialTheme.typography.bodySmall)
+                listOfNotNull(plan.session?.let { "5-hour session" to it }, plan.week?.let { "Week" to it }).forEach { (name, window) ->
+                    val used = window.percentAt(now)
+                    Text("$name: $used% used" + (resetWords(window, now)?.let { ", resets $it" } ?: ""), modifier = Modifier.padding(top = 4.dp))
+                    LinearProgressIndicator(progress = { (used / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+            if (usage != null || plan != null) {
+                SwitchRow(
+                    "Show labels by the usage bars",
+                    "\"Chat 42%\", \"5 h 30%\" and \"Week 85%\" over the bars under the message box. Off: only the bars, a little lower.",
+                    checked = usageLabels,
+                    onChange = actions::setUsageLabels,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Text("For every agent on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             SectionTitle("About this connection")
@@ -246,6 +267,23 @@ private fun SectionTitle(text: String) {
     Spacer(Modifier.width(1.dp))
     HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 4.dp))
     Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+}
+
+/** A setting with a switch: a tap anywhere on it, its words too, turns it on or off. */
+@Composable
+private fun SwitchRow(title: String, description: String?, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (description != null) Text(description, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked = checked, onCheckedChange = null)
+    }
 }
 
 @Composable
