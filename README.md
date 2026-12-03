@@ -315,7 +315,9 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
   a hand up when it needs your OK, a tablet for the tablet tools, and more. Each agent chooses
   its own look, shirt included, and can wear pants, shorts, a skirt or a dress, and a Santa
   hat or antlers in December; the bar under its feet is its agent's colours (Claude's
-  orange, Gemini's four colours, ...). They move a little: a thinking person's dots count
+  orange, Gemini's four colours, ...). On a Claude chat's bar, its top row is a meter of the
+  prompt cache (PlasmaLLM's protocol 26), as on the laptop: six blocks of 10 minutes that go
+  dark one by one as the cache cools, and ice with frost above it once it's cold. They move a little: a thinking person's dots count
   up, a sleeper's Zzz rise, a painter's brush moves along the canvas (while its agent makes
   art), and people blink now and then, each in its own time and the same
   on every device. Android's *Remove animations* keeps them still. **Tap** a person to open its

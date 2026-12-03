@@ -45,13 +45,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -66,7 +70,9 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.droidacp.core.acp.PlasmaCache
 import com.droidacp.core.people.Activity
+import com.droidacp.core.people.CacheMeter
 import com.droidacp.core.people.Look
 import com.droidacp.core.people.Moment
 import com.droidacp.core.people.PixelPeople
@@ -191,6 +197,7 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
     val bitmap = frames.getOrPut(moment) { spriteBitmap(person.pose, person.look, moment) }
     val bar = remember(person.look.agent) { PixelPeople.default.bar(person.look.agent).toImageBitmap() }
     val pixel = size / PixelPeople.SIZE
+    val meter = rememberCacheMeter(person.cache)
     var showName by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(showName) {
@@ -221,7 +228,7 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
                     onClick = { if (!person.front) onOpen(person) },
                     onLongClick = { if (hasMenu) menu = true else showName = true },
                 )
-                .semantics { contentDescription = person.description + if (person.front) ", this chat" else "" },
+                .semantics { contentDescription = person.description + (if (person.front) ", this chat" else "") + cacheWords(meter) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Image(bitmap, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.size(size))
@@ -232,7 +239,11 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
                 filterQuality = FilterQuality.None,
                 modifier = Modifier
                     .padding(bottom = pixel * 2)
-                    .size(pixel * PixelPeople.BAR_WIDTH, pixel * PixelPeople.BAR_HEIGHT),
+                    .size(pixel * PixelPeople.BAR_WIDTH, pixel * PixelPeople.BAR_HEIGHT)
+                    .drawWithContent {
+                        drawContent()
+                        meter?.let { drawCacheMeter(it) }
+                    },
             )
         }
         if (showName) {
@@ -453,6 +464,59 @@ private fun rememberMoment(pose: String, phase: Long): Moment {
         }
     }
     return moment
+}
+
+/** The prompt-cache meter for [cache] now, changing on its own as the minutes pass (protocol 26). */
+@Composable
+private fun rememberCacheMeter(cache: PlasmaCache?): CacheMeter? {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(cache) {
+        now = System.currentTimeMillis()
+        while (true) {
+            val next = CacheMeter.nextChange(cache, now) ?: break
+            delay(next + 50)
+            now = System.currentTimeMillis()
+        }
+    }
+    return CacheMeter.of(cache, now)
+}
+
+/** For TalkBack: how long the prompt cache stays warm, or that it's cold. */
+private fun cacheWords(meter: CacheMeter?): String = when {
+    meter == null -> ""
+    meter.cold -> ", prompt cache cold"
+    else -> ", prompt cache warm for under ${meter.lit * 10} minutes"
+}
+
+/**
+ * Draws [meter] over the bar's top row, as PlasmaLLM's window does: six blocks of 10 minutes,
+ * the spent ones dark, with a device pixel's gap between blocks; once cold, the row iced and
+ * three frost sparkles above it, over the person's feet (nothing there reaches that low).
+ */
+private fun DrawScope.drawCacheMeter(meter: CacheMeter) {
+    val p = size.width / PixelPeople.BAR_WIDTH
+    val inner = PixelPeople.BAR_WIDTH - 2
+    val left = p
+    val width = p * inner
+    fun px(color: Int, x: Float, y: Float, w: Float, h: Float) =
+        drawRect(Color(0xFF000000.toInt() or color), Offset(x, y), Size(w, h))
+    if (meter.cold) {
+        px(CacheMeter.ICE, left, p, width, p)
+        val cy = p * (1 - CacheMeter.FROST_ABOVE)
+        for (fx in CacheMeter.FROST_X) {
+            val cx = left + p * fx
+            px(CacheMeter.FROST, cx - p, cy, p * 3, p)
+            px(CacheMeter.FROST, cx, cy - p, p, p * 3)
+        }
+        return
+    }
+    val gap = 1f // a device pixel
+    for (i in 0 until CacheMeter.BLOCKS) {
+        val a = left + Math.round(i * width / CacheMeter.BLOCKS)
+        val z = left + Math.round((i + 1) * width / CacheMeter.BLOCKS)
+        if (i >= meter.lit) px(CacheMeter.SPENT, a, p, z - a, p)
+        if (i < CacheMeter.BLOCKS - 1) px(CacheMeter.GAP, z - gap, p, gap, p)
+    }
 }
 
 /** About [target], rounded so each sprite pixel is a whole number of screen pixels (crisp edges). */

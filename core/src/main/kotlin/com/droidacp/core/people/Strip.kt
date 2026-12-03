@@ -1,5 +1,6 @@
 package com.droidacp.core.people
 
+import com.droidacp.core.acp.PlasmaCache
 import com.droidacp.core.acp.PlasmaTab
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
@@ -25,6 +26,8 @@ data class StripPerson(
     val onBreak: Boolean = false,
     /** Its agent is in a turn. */
     val busy: Boolean = false,
+    /** Its chat's prompt cache (protocol 26), for the meter on its bar ([CacheMeter]). */
+    val cache: PlasmaCache? = null,
 ) {
     val pose: String get() = Activity.poseFor(activity)
 
@@ -81,6 +84,7 @@ internal fun ChatState.stripPerson(tab: PlasmaTab, people: PixelPeople): StripPe
         tabId = tab.tabId,
         onBreak = offersBreak && tab.onBreak,
         busy = if (isThis) busy else tab.busy,
+        cache = tab.cache,
     )
 }
 
