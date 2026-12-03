@@ -582,6 +582,16 @@ changes go through it, with a version bump. DroidACP's side:
     (`BlastReport.fromMessage`, `ChatView.toldCards`), with "Not a problem" only from 24,
     by the key PlasmaLLM documents (file, name and reason). Tests: `BlastTest`, and two
     in `PlasmaLlmTest`.
+- **The prompt-cache meter** (protocol 26, `PlasmaCache`; the user's go, 2026-12-03, in
+  PlasmaLLM's design). Each Claude tab in `_plasmallm/state`'s `tabs` has `cache {coldAt,
+  ttl, tokens}`, left out for other agents, before a chat's first request and after a
+  compaction. `StripPerson.cache` carries it; `CacheMeter.of` says how many of the six
+  10-minute blocks are lit, or cold, and `nextChange` when to look again, so the phone counts
+  down from `coldAt` on its own clock with no new state. PeopleStrip draws it over the bar's
+  top row (`drawCacheMeter`): spent blocks `#3e3e46`, a device pixel's gap `#26262c` between
+  blocks, and once cold the row `#c8e6ff` with three plus-shaped sparkles `#6fb7ec` 3 sprite
+  pixels above it (clear of the seated poses' chair legs). TalkBack hears it too. Tests:
+  `CacheMeterTest`.
 - **Each device follows its own tab** (protocol 25, `PlasmaLlm.OWN_TAB`; PlasmaLLM's
   docs/device-own-tab.md, the user's wish of 2026-12-02 to watch one chat on the laptop and
   another on the phone). Only when both ends say 25 (`ChatState.ownTabs`); before, devices

@@ -45,9 +45,10 @@ object PlasmaLlm {
      * titled "Run mcp_<server>_<tool>" ([com.droidacp.core.chat.ToolNames]); 22, a shorter
      * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]);
      * 23, a message while the agent works ([STEERING]); 24, blast_radius's card, with "Not a
-     * problem" ([BLAST]); 25, each device follows its own tab ([OWN_TAB]).
+     * problem" ([BLAST]); 25, each device follows its own tab ([OWN_TAB]); 26, each Claude tab's
+     * prompt cache, for the meter on its person's bar ([PlasmaCache]).
      */
-    const val PROTOCOL = 25
+    const val PROTOCOL = 26
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -547,6 +548,8 @@ data class PlasmaTab(
     val onBreak: Boolean = false,
     /** How many devices follow it, this one included (protocol 25); null before. */
     val devices: Int? = null,
+    /** Its chat's prompt cache (protocol 26); null for other agents, before its first request and after a compaction. */
+    val cache: PlasmaCache? = null,
 ) {
     /** It's opening its agent and has no chat yet (protocol 15: `activity: "starting"`). */
     val starting: Boolean get() = sessionId.isEmpty() && activity == "starting"
@@ -581,8 +584,25 @@ data class PlasmaTab(
                     tabletTools = it.bool("tabletTools"),
                     onBreak = it.bool("onBreak") ?: false,
                     devices = it.long("devices")?.toInt(),
+                    cache = it.obj("cache")?.let(PlasmaCache::parse),
                 )
             }
+        }
+    }
+}
+
+/**
+ * A Claude tab's prompt cache, from its `cache` in `_plasmallm/state`'s `tabs` (protocol 26):
+ * when it goes cold ([coldAt], ms since the epoch, UTC: the last request's time plus [ttl]),
+ * how long it lasts after each request ([ttl], seconds: 3600 on a Claude plan, 300 with an API
+ * key) and the chat's size in tokens. The device counts down from [coldAt] on its own clock.
+ */
+data class PlasmaCache(val coldAt: Long, val ttl: Long, val tokens: Long) {
+    companion object {
+        /** Null without a usable `coldAt`. */
+        fun parse(o: JsonObject): PlasmaCache? {
+            val coldAt = o.long("coldAt")?.takeIf { it > 0 } ?: return null
+            return PlasmaCache(coldAt, o.long("ttl")?.takeIf { it > 0 } ?: 3600, o.long("tokens") ?: 0)
         }
     }
 }
