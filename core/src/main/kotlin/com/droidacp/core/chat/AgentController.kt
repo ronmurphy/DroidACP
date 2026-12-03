@@ -10,6 +10,7 @@ import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PermissionOutcome
 import com.droidacp.core.acp.PermissionRequest
+import com.droidacp.core.acp.PlanUse
 import com.droidacp.core.acp.PlasmaAgent
 import com.droidacp.core.acp.PlasmaChat
 import com.droidacp.core.acp.PlasmaEvent
@@ -1865,7 +1866,10 @@ class AgentController(
         override fun onExtNotification(method: String, params: JsonObject) {
             if (!isCurrent || !plasma) return
             when (val event = PlasmaEvent.parse(method, params)) {
-                is PlasmaEvent.State -> onHostState(event.chat, event.tabletTools, event.tabs)
+                is PlasmaEvent.State -> {
+                    if (event.plan != null) _state.update { it.copy(plan = (it.plan ?: PlanUse()).merge(event.plan)) }
+                    onHostState(event.chat, event.tabletTools, event.tabs)
+                }
                 is PlasmaEvent.Turn -> onHostTurn(event)
                 // 🛑 or "let the tablet go on" in a chat this screen doesn't show (protocol 25):
                 // the hold covers every tab's agent.

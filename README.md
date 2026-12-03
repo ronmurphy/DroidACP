@@ -306,9 +306,12 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
 - **Modes and models**: session modes plus ACP config options (model, reasoning level, toggles),
   under the gear at the top of the chat
 - **The message box**: one rounded box with **+** (attach a picture), the text, and send, which
-  becomes a stop square while the agent works. Under it, a thin **context bar** fills as the chat
-  uses the agent's context, fading through amber to red as it nears full (and compaction); it
-  drops back after a compaction, and a tap shows the numbers
+  becomes a stop square while the agent works. Under it, thin **usage bars** side by side:
+  **Chat** fills as the chat uses the agent's context (it drops back after a compaction), and,
+  with Claude, **5 h** and **Week** show the Claude plan's 5-hour session and week, the whole
+  account's, as claude.ai does (from PlasmaLLM's protocol 28, or a Claude reply). Each fades
+  through amber to red as it nears full; a plan bar is 0 once past its reset. A tap shows the
+  numbers and when each resets
 - **Pixel People** (with PlasmaLLM and two or more tabs): above the message box, one small
   pixel person per PlasmaLLM tab, posed by what its agent is doing: asleep when idle, a laptop
   for commands, a book for reading files, a desk and pencil for edits, a magnifier for searches,

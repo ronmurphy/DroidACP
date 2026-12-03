@@ -46,9 +46,10 @@ object PlasmaLlm {
      * history: a chat opens with its last messages, and earlier pages come when asked ([HISTORY]);
      * 23, a message while the agent works ([STEERING]); 24, blast_radius's card, with "Not a
      * problem" ([BLAST]); 25, each device follows its own tab ([OWN_TAB]); 26, each Claude tab's
-     * prompt cache, for the meter on its person's bar ([PlasmaCache]).
+     * prompt cache, for the meter on its person's bar ([PlasmaCache]); 27, a compacted chat's cache
+     * as cold, which needed nothing here; 28, the Claude plan's use for the usage bar ([PlanUse]).
      */
-    const val PROTOCOL = 26
+    const val PROTOCOL = 28
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -719,7 +720,7 @@ sealed interface PlasmaEvent {
      * (protocol 8). `sessionId` is empty for a moment while it switches. [tabletTools] and
      * [tabs]: as in [PlasmaHello].
      */
-    data class State(val chat: PlasmaChat, val tabletTools: Boolean? = null, val tabs: List<PlasmaTab>? = null) : PlasmaEvent
+    data class State(val chat: PlasmaChat, val tabletTools: Boolean? = null, val tabs: List<PlasmaTab>? = null, val plan: PlanUse? = null) : PlasmaEvent
 
     /**
      * A turn started or ended in [sessionId], whoever sent the prompt. [stillRunning]: it
@@ -777,7 +778,7 @@ sealed interface PlasmaEvent {
 
     companion object {
         fun parse(method: String, params: JsonObject): PlasmaEvent? = when (method) {
-            PlasmaLlm.STATE -> State(PlasmaChat.parse(params), params.bool("tabletTools"), PlasmaTab.parseAll(params))
+            PlasmaLlm.STATE -> State(PlasmaChat.parse(params), params.bool("tabletTools"), PlasmaTab.parseAll(params), PlanUse.parseState(params.obj("plan")))
             PlasmaLlm.TURN -> when (params.str("state")) {
                 "started" -> Turn(params.str("sessionId") ?: "", started = true, stopReason = null, by = params.str("by"), tabId = params.str("tabId"))
                 "ended" -> Turn(

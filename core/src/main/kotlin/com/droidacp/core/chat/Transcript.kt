@@ -4,6 +4,7 @@ import com.droidacp.core.acp.BlastReport
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.Plan
+import com.droidacp.core.acp.PlanUse
 import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.acp.PlasmaNote
 import com.droidacp.core.acp.SessionUpdate
@@ -44,7 +45,10 @@ object Transcript {
         is SessionUpdate.ModeChanged -> state.copy(currentModeId = update.modeId)
         is SessionUpdate.ConfigOptionsChanged -> state.copy(configOptions = update.options)
         is SessionUpdate.SessionInfoChanged -> if (update.title != null) state.copy(sessionTitle = update.title) else state
-        is SessionUpdate.Usage -> state.copy(usage = UsageInfo(update.used, update.size, update.costAmount, update.costCurrency))
+        is SessionUpdate.Usage -> state.copy(
+            usage = UsageInfo(update.used, update.size, update.costAmount, update.costCurrency),
+            plan = update.plan?.let { (state.plan ?: PlanUse()).merge(it) } ?: state.plan,
+        )
         is SessionUpdate.Notice -> {
             val severity = when (update.severity) {
                 "error" -> ChatItem.Severity.Error

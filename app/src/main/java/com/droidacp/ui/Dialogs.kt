@@ -226,6 +226,18 @@ fun SessionSettingsSheet(
                 if (cost != null) Text("Cost so far: ${String.format("%.4f", cost)} ${usage.costCurrency ?: ""}", style = MaterialTheme.typography.bodySmall)
             }
 
+            val plan = state.plan
+            if (plan != null) {
+                val now = rememberResetClock(plan)
+                SectionTitle("Claude plan")
+                Text("Your whole account's use, as claude.ai shows it.", style = MaterialTheme.typography.bodySmall)
+                listOfNotNull(plan.session?.let { "5-hour session" to it }, plan.week?.let { "Week" to it }).forEach { (name, window) ->
+                    val used = window.percentAt(now)
+                    Text("$name: $used% used" + (resetWords(window, now)?.let { ", resets $it" } ?: ""), modifier = Modifier.padding(top = 4.dp))
+                    LinearProgressIndicator(progress = { (used / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                }
+            }
+
             SectionTitle("About this connection")
             SelectionContainer {
                 Column {

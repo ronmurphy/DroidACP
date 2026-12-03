@@ -67,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -98,10 +99,17 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.droidacp.core.acp.PlanUse
+import com.droidacp.core.acp.PlanWindow
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.Dictated
 import com.droidacp.core.chat.UsageInfo
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import kotlin.math.roundToInt
 
 /**
  * The message box at the bottom: the tablet bar, slash-command suggestions, then one rounded
@@ -272,7 +280,7 @@ fun Composer(
                     onMic = { micMode = it },
                 )
 
-                ContextBar(state.usage.takeIf { state.canChat }, onOpenContext)
+                if (state.canChat) UsageBar(state.usage, state.plan, onOpenContext)
             }
         }
     }
@@ -662,39 +670,96 @@ private fun contextColor(fraction: Float): Color {
     }
 }
 
+/** One of [UsageBar]'s meters: its [label] ("Chat 42%"), how full it is, and what TalkBack says. */
+private data class Meter(val label: String, val fraction: Float, val words: String)
+
 /**
- * A thin bar under the message box: how much of the agent's context the chat uses. It fills,
- * and fades to red as it nears full (and the agent's compacting); after a compaction the next
- * usage the agent reports is smaller, and it drops back by itself. Tapped: the numbers.
+ * Thin bars under the message box, side by side: how much of the agent's context the chat uses
+ * ("Chat"), and the Claude plan's use, the whole account's: the 5-hour session ("5 h") and the
+ * week. Each fills, and fades to amber and red as it nears full; after a compaction the chat's
+ * drops back by itself, and a plan window counts as 0 once past its reset, until the next reply
+ * says more. Tapped: the numbers, with the reset times.
  */
 @Composable
-private fun ContextBar(usage: UsageInfo?, onClick: () -> Unit) {
-    if (usage == null || usage.size <= 0) return
-    val fraction by animateFloatAsState(usage.fraction, label = "context")
-    val color by animateColorAsState(contextColor(usage.fraction), label = "context color")
-    val description = "Context: ${compactNumber(usage.used)} of ${compactNumber(usage.size)} tokens used"
-    Box(
+private fun UsageBar(usage: UsageInfo?, plan: PlanUse?, onClick: () -> Unit) {
+    val now = rememberResetClock(plan)
+    val meters = buildList {
+        usage?.takeIf { it.size > 0 }?.let {
+            add(Meter("Chat ${percent(it.fraction)}%", it.fraction, "This chat's context: ${compactNumber(it.used)} of ${compactNumber(it.size)} tokens used"))
+        }
+        plan?.session?.let { add(planMeter("5 h", "Claude plan's 5-hour session", it, now)) }
+        plan?.week?.let { add(planMeter("Week", "Claude plan's week", it, now)) }
+    }
+    if (meters.isEmpty()) return
+    Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
-            .clickable(role = Role.Button, onClickLabel = "Show the context", onClick = onClick)
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 18.dp, vertical = 7.dp),
+            .clickable(role = Role.Button, onClickLabel = "Show the context and the plan's use", onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = meters.joinToString(". ") { it.words } }
+            .padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(color),
-            )
+        meters.forEach { meter ->
+            Column(Modifier.weight(1f)) {
+                val fraction by animateFloatAsState(meter.fraction, label = "usage")
+                val color by animateColorAsState(contextColor(meter.fraction), label = "usage color")
+                Text(
+                    meter.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (meter.fraction >= 0.6f) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    Modifier
+                        .padding(top = 2.dp)
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(color),
+                    )
+                }
+            }
         }
     }
+}
+
+private fun percent(fraction: Float): Int = (fraction * 100).roundToInt()
+
+private fun planMeter(short: String, long: String, window: PlanWindow, now: Long): Meter {
+    val used = window.percentAt(now)
+    val reset = resetWords(window, now)?.let { ", resets $it" } ?: ""
+    return Meter("$short $used%", (used / 100f).coerceIn(0f, 1f), "$long: $used% used$reset")
+}
+
+/** When [window] starts again, in words ("3:00 PM", "Fri 6:00 PM"), or null when not known or past. */
+internal fun resetWords(window: PlanWindow, now: Long): String? {
+    if (window.resetsAt <= now) return null
+    val zone = ZoneId.systemDefault()
+    val at = Instant.ofEpochMilli(window.resetsAt).atZone(zone)
+    val time = at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    return if (at.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) time
+    else at.format(DateTimeFormatter.ofPattern("EEE")) + " " + time
+}
+
+/** The time now, moved on at each of [plan]'s resets, so a window past its reset shows 0 by itself. */
+@Composable
+internal fun rememberResetClock(plan: PlanUse?): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(plan) {
+        while (true) {
+            now = System.currentTimeMillis()
+            val next = listOfNotNull(plan?.session?.resetsAt, plan?.week?.resetsAt).filter { it > now }.minOrNull() ?: break
+            delay(next - now + 50)
+        }
+    }
+    return now
 }

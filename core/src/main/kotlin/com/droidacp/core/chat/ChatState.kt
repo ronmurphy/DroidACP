@@ -1,6 +1,7 @@
 package com.droidacp.core.chat
 
 import com.droidacp.core.acp.AgentCapabilities
+import com.droidacp.core.acp.PlanUse
 import com.droidacp.core.acp.AuthMethod
 import com.droidacp.core.acp.AvailableCommand
 import com.droidacp.core.acp.BlastReport
@@ -203,6 +204,8 @@ data class ChatState(
     val commands: List<AvailableCommand> = emptyList(),
     val plans: Map<String, Plan> = emptyMap(),
     val usage: UsageInfo? = null,
+    /** The Claude plan's use (the whole account's), for the usage bar; kept across chats. */
+    val plan: PlanUse? = null,
     val permissions: List<PendingPermission> = emptyList(),
     /** The folder the open chat runs in, as it was opened (the agent's own folder may differ for PlasmaLLM: see [folder]). */
     val sessionCwd: String? = null,
