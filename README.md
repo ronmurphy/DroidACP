@@ -309,9 +309,10 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
   becomes a stop square while the agent works. Under it, thin **usage bars** side by side:
   **Chat** fills as the chat uses the agent's context (it drops back after a compaction), and,
   with Claude, **5 h** and **Week** show the Claude plan's 5-hour session and week, the whole
-  account's, as claude.ai does (from PlasmaLLM's protocol 28, or a Claude reply). Each fades
-  through amber to red as it nears full; a plan bar is 0 once past its reset. A tap shows the
-  numbers and when each resets
+  account's, as claude.ai does (from PlasmaLLM's protocol 28, or a Claude reply). Each stays
+  in the theme's colour until 80%, then turns amber, and red from 95%; a plan bar is 0 once
+  past its reset. A tap shows the numbers and when each resets, and a switch there hides the
+  labels over the bars
 - **Pixel People** (with PlasmaLLM and two or more tabs): above the message box, one small
   pixel person per PlasmaLLM tab, posed by what its agent is doing: asleep when idle, a laptop
   for commands, a book for reading files, a desk and pencil for edits, a magnifier for searches,

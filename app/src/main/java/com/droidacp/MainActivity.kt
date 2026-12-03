@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
         val developer by app.view.developer.collectAsStateWithLifecycle()
         val historyLimit by app.view.historyLimit.collectAsStateWithLifecycle()
         val showOnTabDesk by app.view.showOnTabDesk.collectAsStateWithLifecycle()
+        val usageLabels by app.view.usageLabels.collectAsStateWithLifecycle()
         val tabDeskInstalled = remember { TabDeskLink.isInstalled(this@MainActivity) }
 
         val startOnChat = state.status == ConnectionStatus.Connecting || state.status == ConnectionStatus.Connected
@@ -313,6 +314,8 @@ class MainActivity : ComponentActivity() {
 
                 override fun setShowOnTabDesk(on: Boolean) = app.view.setShowOnTabDesk(on)
 
+                override fun setUsageLabels(on: Boolean) = app.view.setUsageLabels(on)
+
                 override fun loadEarlier() = controller.loadEarlier()
 
                 override fun checkForUpdates() = app.updater.check()
@@ -428,6 +431,7 @@ class MainActivity : ComponentActivity() {
                     developer = developer,
                     historyLimit = historyLimit,
                     showOnTabDesk = showOnTabDesk.takeIf { tabDeskInstalled },
+                    usageLabels = usageLabels,
                 )
             }
 

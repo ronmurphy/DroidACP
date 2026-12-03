@@ -600,7 +600,8 @@ changes go through it, with a version bump. DroidACP's side:
   which works with any Claude agent and an older PlasmaLLM. Both merge into `ChatState.plan`
   window by window (a window not reported keeps the last); it stays across chats and goes
   with another profile. Composer's `UsageBar` shows "Chat N%", "5 h N%" and "Week N%" side by
-  side, each with `contextColor`; past its `resetsAt` a window counts as 0
+  side (labels can be switched off in the context panel, `ViewSettings.usageLabels`), each in
+  `usageColor` (option A, the user's pick: the theme's colour, amber from 80%, red from 95%); past its `resetsAt` a window counts as 0
   (`PlanWindow.percentAt`, redrawn at the reset by `rememberResetClock`). The context panel
   has a "Claude plan" section with the reset times. Tests: `PlanUseTest`.
 - **Each device follows its own tab** (protocol 25, `PlasmaLlm.OWN_TAB`; PlasmaLLM's

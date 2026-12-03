@@ -63,6 +63,16 @@ class ViewSettings(context: Context, hadAgents: () -> Boolean) {
         prefs.edit().putBoolean(KEY_TABDESK, on).apply()
     }
 
+    private val _usageLabels = MutableStateFlow(prefs.getBoolean(KEY_USAGE_LABELS, true))
+
+    /** "Show labels by the usage bars" ("Chat 42%", "5 h 30%", "Week 85%"): on unless switched off. */
+    val usageLabels: StateFlow<Boolean> = _usageLabels.asStateFlow()
+
+    fun setUsageLabels(on: Boolean) {
+        _usageLabels.value = on
+        prefs.edit().putBoolean(KEY_USAGE_LABELS, on).apply()
+    }
+
     private val _themeMode = MutableStateFlow(ThemeMode.of(prefs.getString(KEY_THEME_MODE, null)))
 
     /** Light or dark: as the device has it (the default), or always one. */
@@ -103,6 +113,7 @@ class ViewSettings(context: Context, hadAgents: () -> Boolean) {
         private const val KEY_DEVELOPER = "developer"
         private const val KEY_HISTORY = "history"
         private const val KEY_TABDESK = "show_on_tabdesk"
+        private const val KEY_USAGE_LABELS = "usage_labels"
         private const val ENTIRE = 0
 
         /** The choices in Session settings, the default among them. */

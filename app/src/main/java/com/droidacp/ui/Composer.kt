@@ -129,6 +129,8 @@ fun Composer(
     onReleaseTablet: () -> Unit,
     /** The context bar was tapped: the chat's settings, at "Context". */
     onOpenContext: () -> Unit,
+    /** "Show labels by the usage bars" (Session settings). */
+    usageLabels: Boolean = true,
 ) {
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
 
@@ -280,7 +282,7 @@ fun Composer(
                     onMic = { micMode = it },
                 )
 
-                if (state.canChat) UsageBar(state.usage, state.plan, onOpenContext)
+                if (state.canChat) UsageBar(state.usage, state.plan, usageLabels, onOpenContext)
             }
         }
     }
@@ -658,16 +660,16 @@ private fun AttachmentThumbView(attachment: AttachmentThumb, onRemove: () -> Uni
 private val Amber = Color(0xFFE0A030)
 private val Red = Color(0xFFE5484D)
 
-/** The context bar's colour: the theme's, fading through amber to red as the context fills. */
+/**
+ * A usage bar's colour (the user's pick, option A): the theme's, calm until a bar is near its
+ * limit; amber from 80%, fading to red from 90%, red from 95%.
+ */
 @Composable
-private fun contextColor(fraction: Float): Color {
-    val primary = MaterialTheme.colorScheme.primary
-    return when {
-        fraction < 0.6f -> primary
-        fraction < 0.8f -> lerp(primary, Amber, (fraction - 0.6f) / 0.2f)
-        fraction < 0.95f -> lerp(Amber, Red, (fraction - 0.8f) / 0.15f)
-        else -> Red
-    }
+private fun usageColor(fraction: Float): Color = when {
+    fraction < 0.8f -> MaterialTheme.colorScheme.primary
+    fraction < 0.9f -> Amber
+    fraction < 0.95f -> lerp(Amber, Red, (fraction - 0.9f) / 0.05f)
+    else -> Red
 }
 
 /** One of [UsageBar]'s meters: its [label] ("Chat 42%"), how full it is, and what TalkBack says. */
@@ -676,12 +678,13 @@ private data class Meter(val label: String, val fraction: Float, val words: Stri
 /**
  * Thin bars under the message box, side by side: how much of the agent's context the chat uses
  * ("Chat"), and the Claude plan's use, the whole account's: the 5-hour session ("5 h") and the
- * week. Each fills, and fades to amber and red as it nears full; after a compaction the chat's
- * drops back by itself, and a plan window counts as 0 once past its reset, until the next reply
- * says more. Tapped: the numbers, with the reset times.
+ * week. Each fills in the theme's colour, turning amber and red only near its limit
+ * ([usageColor]). After a compaction the chat's drops back by itself, and a plan window counts
+ * as 0 once past its reset, until the next reply says more. [labels]: "Chat 42%" and so on over
+ * the bars (Session settings). Tapped: the numbers, with the reset times.
  */
 @Composable
-private fun UsageBar(usage: UsageInfo?, plan: PlanUse?, onClick: () -> Unit) {
+private fun UsageBar(usage: UsageInfo?, plan: PlanUse?, labels: Boolean, onClick: () -> Unit) {
     val now = rememberResetClock(plan)
     val meters = buildList {
         usage?.takeIf { it.size > 0 }?.let {
@@ -697,23 +700,23 @@ private fun UsageBar(usage: UsageInfo?, plan: PlanUse?, onClick: () -> Unit) {
             .clip(RoundedCornerShape(6.dp))
             .clickable(role = Role.Button, onClickLabel = "Show the context and the plan's use", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = meters.joinToString(". ") { it.words } }
-            .padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 7.dp),
+            .padding(start = 18.dp, end = 18.dp, top = if (labels) 3.dp else 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         meters.forEach { meter ->
             Column(Modifier.weight(1f)) {
                 val fraction by animateFloatAsState(meter.fraction, label = "usage")
-                val color by animateColorAsState(contextColor(meter.fraction), label = "usage color")
-                Text(
+                val color by animateColorAsState(usageColor(meter.fraction), label = "usage color")
+                if (labels) Text(
                     meter.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (meter.fraction >= 0.6f) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (meter.fraction >= 0.8f) color else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Box(
                     Modifier
-                        .padding(top = 2.dp)
+                        .padding(top = if (labels) 2.dp else 0.dp)
                         .fillMaxWidth()
                         .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))

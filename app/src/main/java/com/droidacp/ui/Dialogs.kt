@@ -116,6 +116,8 @@ fun SessionSettingsSheet(
     historyLimit: Int?,
     /** "Show the open chat on TabDesk's desktop"; null: TabDesk isn't installed, so it isn't shown. */
     showOnTabDesk: Boolean?,
+    /** "Show labels by the usage bars" under the message box. */
+    usageLabels: Boolean,
     /** Opened from the context bar: scrolled to "Context", near the end. */
     atContext: Boolean = false,
     onDismiss: () -> Unit,
@@ -236,6 +238,19 @@ fun SessionSettingsSheet(
                     Text("$name: $used% used" + (resetWords(window, now)?.let { ", resets $it" } ?: ""), modifier = Modifier.padding(top = 4.dp))
                     LinearProgressIndicator(progress = { (used / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 }
+            }
+            if (usage != null || plan != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Show labels by the usage bars", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "\"Chat 42%\", \"5 h 30%\" and \"Week 85%\" over the bars under the message box. Off: only the bars, a little lower.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(checked = usageLabels, onCheckedChange = { actions.setUsageLabels(it) })
+                }
+                Text("For every agent on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             SectionTitle("About this connection")
