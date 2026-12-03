@@ -601,7 +601,9 @@ changes go through it, with a version bump. DroidACP's side:
   window by window (a window not reported keeps the last); it stays across chats and goes
   with another profile. Composer's `UsageBar` shows "Chat N%", "5 h N%" and "Week N%" side by
   side (labels can be switched off in the context panel, `ViewSettings.usageLabels`), each in
-  `usageColor` (option A, the user's pick: the theme's colour, amber from 80%, red from 95%); past its `resetsAt` a window counts as 0
+  `usageColor` (option A, the user's pick: the theme's colour, amber from 80%, or 60% for
+  Chat, red from 95%); with the plan known, each keeps its slot, a Spacer where one is missing.
+  The context panel's switches (`SwitchRow`) turn on a tap anywhere on their line; past its `resetsAt` a window counts as 0
   (`PlanWindow.percentAt`, redrawn at the reset by `rememberResetClock`). The context panel
   has a "Claude plan" section with the reset times. Tests: `PlanUseTest`.
 - **Each device follows its own tab** (protocol 25, `PlasmaLlm.OWN_TAB`; PlasmaLLM's

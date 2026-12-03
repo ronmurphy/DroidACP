@@ -661,38 +661,43 @@ private val Amber = Color(0xFFE0A030)
 private val Red = Color(0xFFE5484D)
 
 /**
- * A usage bar's colour (the user's pick, option A): the theme's, calm until a bar is near its
- * limit; amber from 80%, fading to red from 90%, red from 95%.
+ * A usage bar's colour (the user's pick, option A): the theme's, calm until the bar is near its
+ * limit; amber from [warnFrom] (80% for the plan, 60% for the chat's context, so a compaction
+ * coming shows early), fading to red from 90%, red from 95%.
  */
 @Composable
-private fun usageColor(fraction: Float): Color = when {
-    fraction < 0.8f -> MaterialTheme.colorScheme.primary
+private fun usageColor(fraction: Float, warnFrom: Float): Color = when {
+    fraction < warnFrom -> MaterialTheme.colorScheme.primary
     fraction < 0.9f -> Amber
     fraction < 0.95f -> lerp(Amber, Red, (fraction - 0.9f) / 0.05f)
     else -> Red
 }
 
-/** One of [UsageBar]'s meters: its [label] ("Chat 42%"), how full it is, and what TalkBack says. */
-private data class Meter(val label: String, val fraction: Float, val words: String)
+/** One of [UsageBar]'s meters: its [label] ("Chat 42%"), how full it is, what TalkBack says, and when it turns amber. */
+private data class Meter(val label: String, val fraction: Float, val words: String, val warnFrom: Float = 0.8f)
 
 /**
  * Thin bars under the message box, side by side: how much of the agent's context the chat uses
  * ("Chat"), and the Claude plan's use, the whole account's: the 5-hour session ("5 h") and the
  * week. Each fills in the theme's colour, turning amber and red only near its limit
- * ([usageColor]). After a compaction the chat's drops back by itself, and a plan window counts
+ * ([usageColor]); with the plan known, each keeps its place, an empty one where one is missing. After a compaction the chat's drops back by itself, and a plan window counts
  * as 0 once past its reset, until the next reply says more. [labels]: "Chat 42%" and so on over
  * the bars (Session settings). Tapped: the numbers, with the reset times.
  */
 @Composable
 private fun UsageBar(usage: UsageInfo?, plan: PlanUse?, labels: Boolean, onClick: () -> Unit) {
     val now = rememberResetClock(plan)
-    val meters = buildList {
-        usage?.takeIf { it.size > 0 }?.let {
-            add(Meter("Chat ${percent(it.fraction)}%", it.fraction, "This chat's context: ${compactNumber(it.used)} of ${compactNumber(it.size)} tokens used"))
-        }
-        plan?.session?.let { add(planMeter("5 h", "Claude plan's 5-hour session", it, now)) }
-        plan?.week?.let { add(planMeter("Week", "Claude plan's week", it, now)) }
+    val chat = usage?.takeIf { it.size > 0 }?.let {
+        Meter("Chat ${percent(it.fraction)}%", it.fraction, "This chat's context: ${compactNumber(it.used)} of ${compactNumber(it.size)} tokens used", warnFrom = 0.6f)
     }
+    // With the plan known, each bar keeps its place (Chat, 5 h, Week), an empty one where one is
+    // missing (no Chat in a tab whose agent doesn't say), so they read the same without labels.
+    val slots = if (plan == null) listOf(chat) else listOf(
+        chat,
+        plan.session?.let { planMeter("5 h", "Claude plan's 5-hour session", it, now) },
+        plan.week?.let { planMeter("Week", "Claude plan's week", it, now) },
+    )
+    val meters = slots.filterNotNull()
     if (meters.isEmpty()) return
     Row(
         Modifier
@@ -703,14 +708,18 @@ private fun UsageBar(usage: UsageInfo?, plan: PlanUse?, labels: Boolean, onClick
             .padding(start = 18.dp, end = 18.dp, top = if (labels) 3.dp else 7.dp, bottom = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        meters.forEach { meter ->
+        slots.forEach { meter ->
+            if (meter == null) {
+                Spacer(Modifier.weight(1f))
+                return@forEach
+            }
             Column(Modifier.weight(1f)) {
                 val fraction by animateFloatAsState(meter.fraction, label = "usage")
-                val color by animateColorAsState(usageColor(meter.fraction), label = "usage color")
+                val color by animateColorAsState(usageColor(meter.fraction, meter.warnFrom), label = "usage color")
                 if (labels) Text(
                     meter.label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (meter.fraction >= 0.8f) color else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (meter.fraction >= meter.warnFrom) color else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
