@@ -597,10 +597,10 @@ changes go through it, with a version bump. DroidACP's side:
   of their combination "F", 2026-12-03). `_plasmallm/state`'s `tabs[].name` is each tab's
   name. A typed `/msg …` or `/all …` goes through `AgentController.sendToTabs`: a plain
   session/prompt even while this tab works (never steering), no bubble, and the answer's
-  `_meta["plasmallm/sent"].text` as a note; an error (`unknown_tab`) puts the text back in the
+  `_meta.plasmallm.sent.text` as a note; an error (`unknown_tab`) puts the text back in the
   box. Composer suggests names after `/msg ` (`PlasmaLlm.msgQuery`: case-insensitive, longest
   name first, a colon ends the list; `ChatState.msgTabs` gives each its person). A
-  user_message_chunk with `_meta["plasmallm/to"]` (`{all}` or `{tabs}`) becomes
+  user_message_chunk with `_meta.plasmallm.to` (`{all}` or `{tabs}`) becomes
   `ChatItem.User.to`, its "[To …] " prefix dropped, and UserBubble heads it "You – to …" in
   blue. Step 2 (later): chips in a "To:" row, a To picker, and "Send a message to …" on a
   person's long press. Tests: `TabMessagesTest`.

@@ -145,27 +145,28 @@ object PlasmaLlm {
      * `/msg tab… message` and `/all message` (protocol 29): a phone's session/prompt starting so
      * goes to the named tabs (or all), not to this tab's agent, sent always as a session/prompt,
      * also while this tab works. PlasmaLLM answers at once with `end_turn` and
-     * `_meta["plasmallm/sent"] = {to, later, text}` ([sentWords]), or an error (`unknown_tab`).
-     * Each tab that gets it has it as the user's message, with `_meta["plasmallm/to"]` ([toWords])
-     * and its text starting "[To …] " for the agent. Names after /msg are the tabs' `name`s,
+     * `_meta.plasmallm.sent = {to, later, text}` ([sentWords]), or an error (`unknown_tab`,
+     * `invalid_params`). Each tab that gets it has it as the user's message, with
+     * `_meta.plasmallm.to` ([toWords]) and its text starting "[To all tabs] " or
+     * "[To tabs: …] " for the agent. Names after /msg are the tabs' `name`s,
      * matched case-insensitively, longest first; a colon ends the list ([msgQuery]).
      */
     const val TAB_MESSAGES = 29
 
     /** A message for other tabs (protocol 29): `/msg …` or `/all …`. */
-    fun isTabMessage(text: String): Boolean = text.startsWith("/msg ") || text == "/all" || text.startsWith("/all ")
+    fun isTabMessage(text: String): Boolean = text.startsWith("/msg ") || text.startsWith("/all ")
 
-    /** The "Sent to…" line from a session/prompt result's `_meta["plasmallm/sent"]`. */
-    fun sentWords(meta: JsonObject?): String? = meta?.obj("plasmallm/sent")?.str("text")?.takeIf { it.isNotBlank() }
+    /** The "Sent to…" line from a session/prompt result's `_meta.plasmallm.sent`. */
+    fun sentWords(meta: JsonObject?): String? = meta?.obj("plasmallm")?.obj("sent")?.str("text")?.takeIf { it.isNotBlank() }
 
-    /** "all tabs" or "plasmaLLM, DroidACP", from a user_message_chunk's `_meta["plasmallm/to"]`. */
+    /** "all tabs" or "plasmaLLM, DroidACP", from a user_message_chunk's `_meta.plasmallm.to`. */
     fun toWords(meta: JsonObject?): String? {
-        val to = meta?.obj("plasmallm/to") ?: return null
+        val to = meta?.obj("plasmallm")?.obj("to") ?: return null
         if (to.bool("all") == true) return "all tabs"
         return to.arr("tabs")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { n -> n.isNotBlank() } }?.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 
-    /** The text without the "[To …] " PlasmaLLM puts before it for the agent. */
+    /** The text without the "[To all tabs] " or "[To tabs: …] " PlasmaLLM puts before it for the agent. */
     fun withoutToPrefix(text: String): String =
         if (text.startsWith("[To ")) text.indexOf("] ").let { if (it < 0) text else text.substring(it + 2) } else text
 

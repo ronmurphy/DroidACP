@@ -46,13 +46,13 @@ class TabMessagesTest {
     @Test
     fun whatGoesToOtherTabs() {
         assertTrue(PlasmaLlm.isTabMessage("/msg ofr hi"))
-        assertTrue(PlasmaLlm.isTabMessage("/all"))
+        assertFalse(PlasmaLlm.isTabMessage("/all"))
         assertTrue(PlasmaLlm.isTabMessage("/all please pull"))
         assertFalse(PlasmaLlm.isTabMessage("/allow"))
         assertFalse(PlasmaLlm.isTabMessage("/msg"))
         assertEquals(
             "Sent to plasmaLLM and DroidACP.",
-            PlasmaLlm.sentWords(json("""{"plasmallm/sent":{"to":["plasmaLLM","DroidACP"],"later":[],"text":"Sent to plasmaLLM and DroidACP."}}""")),
+            PlasmaLlm.sentWords(json("""{"plasmallm":{"sent":{"to":["plasmaLLM","DroidACP"],"later":[],"text":"Sent to plasmaLLM and DroidACP."}}}""")),
         )
         assertNull(PlasmaLlm.sentWords(null))
     }
@@ -64,8 +64,8 @@ class TabMessagesTest {
 
         val update = SessionUpdate.parse(
             json(
-                """{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[To plasmaLLM, DroidACP] please pull"},
-                "_meta":{"plasmallm/to":{"tabs":["plasmaLLM","DroidACP"]}}}""",
+                """{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[To tabs: plasmaLLM, DroidACP] please pull"},
+                "_meta":{"plasmallm":{"to":{"tabs":["plasmaLLM","DroidACP"]}}}}""",
             ),
         ) as SessionUpdate.UserMessageChunk
         assertEquals("plasmaLLM, DroidACP", update.to)
@@ -74,7 +74,7 @@ class TabMessagesTest {
         assertEquals("plasmaLLM, DroidACP", item.to)
 
         val all = SessionUpdate.parse(
-            json("""{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[To all tabs] hi"},"_meta":{"plasmallm/to":{"all":true}}}"""),
+            json("""{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[To all tabs] hi"},"_meta":{"plasmallm":{"to":{"all":true}}}}"""),
         ) as SessionUpdate.UserMessageChunk
         assertEquals("all tabs", all.to)
         // Without the _meta the text is left as it is.
