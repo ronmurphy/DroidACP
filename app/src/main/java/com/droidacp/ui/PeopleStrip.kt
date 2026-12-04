@@ -527,8 +527,11 @@ private fun pixelPerfect(target: Dp): Dp {
     return with(density) { (perPixel * PixelPeople.SIZE).toDp() }
 }
 
-internal fun spriteBitmap(pose: String, look: Look, moment: Moment = Moment.STILL): ImageBitmap =
+private fun spriteBitmap(pose: String, look: Look, moment: Moment = Moment.STILL): ImageBitmap =
     PixelPeople.default.render(pose, look, moment).toImageBitmap()
+
+/** Just [look]'s head, still, as PlasmaLLM draws it for /msg's list ([PixelPeople.head]). */
+internal fun headBitmap(look: Look): ImageBitmap = PixelPeople.default.head(look).toImageBitmap()
 
 private fun Sprite.toImageBitmap(): ImageBitmap =
     Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()

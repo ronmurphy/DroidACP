@@ -316,7 +316,7 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
   labels over the bars
 - **Messages to other tabs** (with PlasmaLLM, protocol 29): `/msg plasmaLLM DroidACP please
   pull` sends only to the tabs named, `/all …` to every tab, as in PlasmaLLM's window. After
-  `/msg ` the tabs are suggested with their pixel people; a colon ends the names early. The
+  `/msg ` the tabs are suggested, each by its pixel person's head; a colon ends the names early. The
   chat you sent from shows who got it ("Sent to plasmaLLM and DroidACP."), and each tab that
   got it shows your message in blue, headed "You – to plasmaLLM, DroidACP"
 - **Pixel People** (with PlasmaLLM and two or more tabs): above the message box, one small

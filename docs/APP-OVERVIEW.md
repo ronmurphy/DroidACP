@@ -599,7 +599,11 @@ changes go through it, with a version bump. DroidACP's side:
   session/prompt even while this tab works (never steering), no bubble, and the answer's
   `_meta.plasmallm.sent.text` as a note; an error (`unknown_tab`) puts the text back in the
   box. Composer suggests names after `/msg ` (`PlasmaLlm.msgQuery`: case-insensitive, longest
-  name first, a colon ends the list; `ChatState.msgTabs` gives each its person). A
+  name first, a colon ends the list; `ChatState.msgTabs` gives each its person), in a list that
+  scrolls past about five, each tab shown by its head only (`PixelPeople.head`: PlasmaLLM's
+  `head 4 5`, `eyes open`, `@head` pose cropped to 20×18, so antlers or a crown fit, at a whole
+  number of screen pixels per sprite pixel; the user's pick, as in the window). The "Sent to…"
+  line has the typed text quoted under it. A
   user_message_chunk with `_meta.plasmallm.to` (`{all}` or `{tabs}`) becomes
   `ChatItem.User.to`, its "[To …] " prefix dropped, and UserBubble heads it "You – to …" in
   blue. Step 2 (later): chips in a "To:" row, a To picker, and "Send a message to …" on a

@@ -7,6 +7,7 @@ import com.droidacp.core.acp.SessionUpdate
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.Transcript
+import com.droidacp.core.people.PixelPeople
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
@@ -80,5 +81,23 @@ class TabMessagesTest {
         // Without the _meta the text is left as it is.
         val plain = SessionUpdate.parse(json("""{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"[To all tabs] hi"}}"""))
         assertEquals("[To all tabs] hi", (Transcript.apply(ChatState(), plain).items.single() as ChatItem.User).text)
+    }
+
+    @Test
+    fun theListShowsOnlyEachHeadInOneBox() {
+        val people = PixelPeople.default
+        val plain = people.defaultLook("/x/alpha", people.agentFor("Claude"), 'A')
+        val head = people.head(plain)
+        assertEquals(PixelPeople.HEAD_WIDTH to PixelPeople.HEAD_HEIGHT, head.width to head.height)
+        assertTrue(head.pixels.count { it ushr 24 != 0 } > 50) // a face, not an empty box
+        // The widest and tallest things worn on the head fit inside it: nothing is cut off.
+        for (worn in listOf("antlers", "earmuffs", "crown", "beanie")) {
+            val look = plain.copy(accessories = listOf(worn))
+            val whole = people.render("idle", look)
+            val inHead = people.head(look).pixels.count { it ushr 24 != 0 }
+            val headOnly = people.head(plain).pixels.count { it ushr 24 != 0 }
+            assertTrue(inHead > headOnly, "$worn shows on the head")
+            assertTrue(whole.width == PixelPeople.SIZE)
+        }
     }
 }

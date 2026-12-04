@@ -965,7 +965,8 @@ class AgentController(
 
     /**
      * `/msg …` or `/all …` (protocol 29): PlasmaLLM sends it to the tabs named and answers at
-     * once, also while this tab works. No bubble here, only its "Sent to…" line; if it wasn't
+     * once, also while this tab works. No bubble here, only its "Sent to…" line with what was
+     * typed (its first line, up to 120 characters) under it; if it wasn't
      * sent (a name no tab has, say), why, and the text goes back into the message box.
      */
     private fun sendToTabs(l: Link, sessionId: String, text: String) {
@@ -978,7 +979,9 @@ class AgentController(
         l.scope.launch {
             try {
                 val result = l.client.prompt(sessionId, listOf(AcpClient.textBlock(text)))
-                noteHere(PlasmaLlm.sentWords(result.meta) ?: "Sent.", ChatItem.Severity.Info)
+                // What was sent stays here too, under who got it, as a bubble doesn't.
+                val typed = text.lineSequence().first().let { if (it.length > 120) it.take(119) + "…" else it }
+                noteHere((PlasmaLlm.sentWords(result.meta) ?: "Sent.") + "\n“$typed”", ChatItem.Severity.Info)
             } catch (e: RpcException) {
                 val refused = PlasmaLlm.refusedPrompt(e.plasmaReason)
                 notSent(refused ?: e.message ?: "PlasmaLLM didn't say why.", if (refused != null || e.plasmaReason != null) ChatItem.Severity.Warning else ChatItem.Severity.Error)
