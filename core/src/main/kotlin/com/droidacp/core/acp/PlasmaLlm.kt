@@ -8,6 +8,7 @@ import com.droidacp.core.rpc.obj
 import com.droidacp.core.rpc.str
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -47,9 +48,10 @@ object PlasmaLlm {
      * 23, a message while the agent works ([STEERING]); 24, blast_radius's card, with "Not a
      * problem" ([BLAST]); 25, each device follows its own tab ([OWN_TAB]); 26, each Claude tab's
      * prompt cache, for the meter on its person's bar ([PlasmaCache]); 27, a compacted chat's cache
-     * as cold, which needed nothing here; 28, the Claude plan's use for the usage bar ([PlanUse]).
+     * as cold, which needed nothing here; 28, the Claude plan's use for the usage bar ([PlanUse]);
+     * 29, `/msg` and `/all` to other tabs, and tabs' names ([TAB_MESSAGES]).
      */
-    const val PROTOCOL = 28
+    const val PROTOCOL = 29
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -138,6 +140,61 @@ object PlasmaLlm {
      * both ends say 25; an older PlasmaLLM keeps devices on its front tab.
      */
     const val OWN_TAB = 25
+
+    /**
+     * `/msg tab… message` and `/all message` (protocol 29): a phone's session/prompt starting so
+     * goes to the named tabs (or all), not to this tab's agent, sent always as a session/prompt,
+     * also while this tab works. PlasmaLLM answers at once with `end_turn` and
+     * `_meta.plasmallm.sent = {to, later, text}` ([sentWords]), or an error (`unknown_tab`,
+     * `invalid_params`). Each tab that gets it has it as the user's message, with
+     * `_meta.plasmallm.to` ([toWords]) and its text starting "[To all tabs] " or
+     * "[To tabs: …] " for the agent. Names after /msg are the tabs' `name`s,
+     * matched case-insensitively, longest first; a colon ends the list ([msgQuery]).
+     */
+    const val TAB_MESSAGES = 29
+
+    /** A message for other tabs (protocol 29): `/msg …` or `/all …`. */
+    fun isTabMessage(text: String): Boolean = text.startsWith("/msg ") || text.startsWith("/all ")
+
+    /** The "Sent to…" line from a session/prompt result's `_meta.plasmallm.sent`. */
+    fun sentWords(meta: JsonObject?): String? = meta?.obj("plasmallm")?.obj("sent")?.str("text")?.takeIf { it.isNotBlank() }
+
+    /** "all tabs" or "plasmaLLM, DroidACP", from a user_message_chunk's `_meta.plasmallm.to`. */
+    fun toWords(meta: JsonObject?): String? {
+        val to = meta?.obj("plasmallm")?.obj("to") ?: return null
+        if (to.bool("all") == true) return "all tabs"
+        return to.arr("tabs")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { n -> n.isNotBlank() } }?.takeIf { it.isNotEmpty() }?.joinToString(", ")
+    }
+
+    /** The text without the "[To all tabs] " or "[To tabs: …] " PlasmaLLM puts before it for the agent. */
+    fun withoutToPrefix(text: String): String =
+        if (text.startsWith("[To ")) text.indexOf("] ").let { if (it < 0) text else text.substring(it + 2) } else text
+
+    /**
+     * What's being typed after `/msg ` in [text]: where the name being typed starts, and the
+     * names of [names] it may be, not yet in the list. Null when it isn't a /msg, or the
+     * message itself has started (a colon, or a word that isn't the start of a name).
+     */
+    fun msgQuery(text: String, names: List<String>): MsgQuery? {
+        if (!text.startsWith("/msg ") || '\n' in text) return null
+        val longestFirst = names.distinct().sortedByDescending { it.length }
+        val chosen = mutableSetOf<String>()
+        var i = 5
+        while (true) {
+            while (i < text.length && text[i] == ' ') i++
+            val rest = text.substring(i)
+            if (rest.startsWith(":")) return null
+            val whole = longestFirst.firstOrNull { n ->
+                n !in chosen && rest.startsWith(n, ignoreCase = true) && rest.length > n.length && (rest[n.length] == ' ' || rest[n.length] == ':')
+            } ?: break
+            chosen += whole
+            i += whole.length
+            if (text[i] == ':') return null
+        }
+        val query = text.substring(i)
+        val matches = names.distinct().filter { it !in chosen && it.startsWith(query, ignoreCase = true) && !it.equals(query, ignoreCase = true) }
+        return if (matches.isEmpty()) null else MsgQuery(i, matches)
+    }
     const val PERSON_MESSAGE = "_plasmallm/person_message"
 
     /** How many messages a chat opens with unless the user chose otherwise. */
@@ -522,6 +579,12 @@ data class PlasmaChat(
  * tab: opening a chat a tab has brings that tab to the front, so nothing stops, and any other
  * chat replaces the front tab's. From 25 each device follows its own ([PlasmaLlm.OWN_TAB]).
  */
+/** A /msg's name being typed ([PlasmaLlm.msgQuery]): it starts at [start] in the text; it may be one of [names]. */
+data class MsgQuery(val start: Int, val names: List<String>) {
+    /** The text with [name] in place of what's typed, and a space after it. */
+    fun pick(text: String, name: String): String = text.substring(0, start) + name + " "
+}
+
 data class PlasmaTab(
     val sessionId: String,
     val cwd: String,
@@ -551,6 +614,8 @@ data class PlasmaTab(
     val devices: Int? = null,
     /** Its chat's prompt cache (protocol 26); null for other agents, before its first request and after a compaction. */
     val cache: PlasmaCache? = null,
+    /** The tab's name for `/msg` and notes, e.g. "plasmaLLM 2" (protocol 29); null before. */
+    val name: String? = null,
 ) {
     /** It's opening its agent and has no chat yet (protocol 15: `activity: "starting"`). */
     val starting: Boolean get() = sessionId.isEmpty() && activity == "starting"
@@ -586,6 +651,7 @@ data class PlasmaTab(
                     onBreak = it.bool("onBreak") ?: false,
                     devices = it.long("devices")?.toInt(),
                     cache = it.obj("cache")?.let(PlasmaCache::parse),
+                    name = it.str("name")?.takeIf { t -> t.isNotBlank() },
                 )
             }
         }

@@ -73,6 +73,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.FilterQuality
+import com.droidacp.core.acp.PlasmaLlm
+import com.droidacp.core.people.PixelPeople
+import com.droidacp.core.people.StripPerson
+import com.droidacp.core.people.msgTabs
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -217,6 +226,9 @@ fun Composer(
     } else {
         emptyList()
     }
+    // "/msg plasmaLLM Dr" → the tabs whose names start "Dr" (protocol 29).
+    val msgTabs = if (text.startsWith("/msg ")) state.msgTabs() else emptyList()
+    val msgQuery = PlasmaLlm.msgQuery(text, msgTabs.map { it.first })
 
     Surface(tonalElevation = 3.dp) {
         Box(
@@ -238,6 +250,27 @@ fun Composer(
                     onRelease = onReleaseTablet,
                     onOpenTabDesk = actions::openTabDesk,
                 )
+                if (msgQuery != null) {
+                    Column(Modifier.padding(bottom = 6.dp)) {
+                        Text(
+                            "Send to which tab?",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                        // Scrolls past about five tabs.
+                        Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                            for (name in msgQuery.names) {
+                                val person = msgTabs.first { it.first == name }.second
+                                TabSuggestion(name, person) {
+                                    val newText = msgQuery.pick(text, name)
+                                    field = TextFieldValue(newText, selection = TextRange(newText.length))
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
                 if (suggestions.isNotEmpty()) {
                     Column(Modifier.padding(bottom = 6.dp)) {
                         for (command in suggestions) {
@@ -774,4 +807,30 @@ internal fun rememberResetClock(plan: PlanUse?): Long {
         }
     }
     return now
+}
+
+/** One tab in /msg's suggestions: its person's head, its name, and whether it gets the message now. */
+@Composable
+private fun TabSuggestion(name: String, person: StripPerson, onPick: () -> Unit) {
+    val sprite = remember(person.look) { headBitmap(person.look) }
+    // A whole number of screen pixels per sprite pixel, about 2 dp each, so its edges stay crisp.
+    val density = LocalDensity.current
+    val perPixel = with(density) { 2.dp.toPx() }.toInt().coerceAtLeast(1)
+    val width = with(density) { (perPixel * PixelPeople.HEAD_WIDTH).toDp() }
+    val height = with(density) { (perPixel * PixelPeople.HEAD_HEIGHT).toDp() }
+    val doing = if (person.busy) "working: gets it after its turn" else "idle"
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = "Send to $name", onClick = onPick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(sprite, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.size(width, height))
+        Spacer(Modifier.width(10.dp))
+        Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.width(8.dp))
+        Text(doing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

@@ -32,7 +32,7 @@ object Transcript {
             if (state.busy && !state.remoteTurn && !state.replaying && state.plasmaLlm == null) {
                 state
             } else {
-                appendUser(state, update.content, update.messageId, update.remote, update.steered)
+                appendUser(state, update.content, update.messageId, update.remote, update.steered, update.to)
             }
         is SessionUpdate.ToolCallStarted -> upsertTool(state, update.call.id) { existing ->
             existing?.let { mergeFull(it, update.call) } ?: update.call
@@ -178,7 +178,7 @@ object Transcript {
         return state.copy(items = state.items + ChatItem.Thought(state.nextKey, messageId, text), nextKey = state.nextKey + 1)
     }
 
-    private fun appendUser(state: ChatState, content: ContentBlock, messageId: String?, remote: Boolean, steered: Boolean): ChatState {
+    private fun appendUser(state: ChatState, content: ContentBlock, messageId: String?, remote: Boolean, steered: Boolean, to: String? = null): ChatState {
         val last = state.items.lastOrNull()
         // Stricter than agent chunks: two prompts in a row (one sent here, one typed on
         // the computer) must stay two bubbles, so the ids have to match exactly. A message
@@ -195,21 +195,22 @@ object Transcript {
             val plasmaNote = if (blastTold) null else state.plasmaLlm?.let { PlasmaNote.of(updated.text) }
             return state.copy(
                 items = state.items.dropLast(1) +
-                    updated.copy(remote = last.remote || remote, steered = last.steered || steered, blastTold = blastTold, plasmaNote = plasmaNote),
+                    updated.copy(remote = last.remote || remote, steered = last.steered || steered, blastTold = blastTold, plasmaNote = plasmaNote, to = last.to ?: to),
             )
         }
         val item = when (content) {
             is ContentBlock.Text -> ChatItem.User(
                 state.nextKey,
-                content.text,
+                if (to != null) PlasmaLlm.withoutToPrefix(content.text) else content.text,
                 messageId = messageId,
                 remote = remote,
                 agentNote = state.plasmaLlm != null && PlasmaLlm.isAgentNote(content.text),
                 steered = steered,
                 blastTold = state.plasmaLlm != null && BlastReport.isMessage(content.text),
                 plasmaNote = state.plasmaLlm?.let { PlasmaNote.of(content.text) },
+                to = to,
             )
-            else -> ChatItem.User(state.nextKey, "", listOf(content), messageId, remote, steered = steered)
+            else -> ChatItem.User(state.nextKey, "", listOf(content), messageId, remote, steered = steered, to = to)
         }
         return state.copy(items = state.items + item, nextKey = state.nextKey + 1)
     }

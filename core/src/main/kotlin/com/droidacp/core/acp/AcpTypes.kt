@@ -355,7 +355,14 @@ sealed interface SessionUpdate {
      * `_meta.plasmallm.steered` (protocol 23), a message the user sent while the agent worked,
      * which went into the running turn.
      */
-    data class UserMessageChunk(val content: ContentBlock, val messageId: String?, val remote: Boolean = false, val steered: Boolean = false) : SessionUpdate
+    /** [to]: sent with /msg or /all from another tab (protocol 29), "all tabs" or the tabs' names. */
+    data class UserMessageChunk(
+        val content: ContentBlock,
+        val messageId: String?,
+        val remote: Boolean = false,
+        val steered: Boolean = false,
+        val to: String? = null,
+    ) : SessionUpdate
     data class AgentMessageChunk(val content: ContentBlock, val messageId: String?) : SessionUpdate
     data class AgentThoughtChunk(val content: ContentBlock, val messageId: String?) : SessionUpdate
     data class ToolCallStarted(val call: ToolCall) : SessionUpdate
@@ -384,6 +391,7 @@ sealed interface SessionUpdate {
                 o.str("messageId"),
                 remote = o.obj("_meta")?.obj("plasmallm")?.bool("remote") == true,
                 steered = o.obj("_meta")?.obj("plasmallm")?.bool("steered") == true,
+                to = PlasmaLlm.toWords(o.obj("_meta")),
             )
             "agent_message_chunk" -> AgentMessageChunk(ContentBlock.parse(o.obj("content")), o.str("messageId"))
             "agent_thought_chunk" -> AgentThoughtChunk(ContentBlock.parse(o.obj("content")), o.str("messageId"))

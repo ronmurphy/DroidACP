@@ -127,9 +127,30 @@ class PixelPeople private constructor(
      * [pose] drawn for [look] at [moment] (still unless given); an unknown pose is drawn as
      * [IDLE_POSE], unknown options as their first.
      */
-    fun render(pose: String, look: Look, moment: Moment = Moment.STILL): Sprite {
+    fun render(pose: String, look: Look, moment: Moment = Moment.STILL): Sprite = renderSection(poseOf(pose), look, moment)
+
+    /**
+     * Only [look]'s head, eyes open, with its hair and what it wears there, still:
+     * [HEAD_WIDTH]×[HEAD_HEIGHT], the same box for every look, so heads side by side are one
+     * size (/msg's list of tabs). As PlasmaLLM draws it: a pose of `head 4 5`, `eyes open` and
+     * `@head`, cropped to x 0..19, y 0..17, which fits antlers and earmuffs (4 out) and a
+     * crown or beanie (4 up).
+     */
+    fun head(look: Look): Sprite {
+        val whole = renderSection(headOnly, look, Moment.STILL)
+        val px = IntArray(HEAD_WIDTH * HEAD_HEIGHT)
+        for (y in 0 until HEAD_HEIGHT) System.arraycopy(whole.pixels, y * whole.width, px, y * HEAD_WIDTH, HEAD_WIDTH)
+        return Sprite(HEAD_WIDTH, HEAD_HEIGHT, px)
+    }
+
+    private val headOnly = Section("pose", "head", emptyList()).apply {
+        lines += listOf("head", "4", "5")
+        lines += listOf("eyes", "open")
+        lines += listOf("@head")
+    }
+
+    private fun renderSection(p: Section, look: Look, moment: Moment): Sprite {
         val px = IntArray(SIZE * SIZE)
-        val p = poseOf(pose)
         val skin = options["skin"]?.get(look.skin) ?: options.getValue("skin").values.first()
         val hairColor = options["haircolor"]?.get(look.hairColor) ?: options.getValue("haircolor").values.first()
         val shirt = look.shirt?.let { options["shirt"]?.get(it) }?.let(::listOf) ?: colorsOf(look.agent)
@@ -329,6 +350,8 @@ class PixelPeople private constructor(
 
     companion object {
         const val SIZE = 32
+        const val HEAD_WIDTH = 20
+        const val HEAD_HEIGHT = 18
         const val IDLE_POSE = "sleep"
         const val MAX_ACCESSORIES = 2
         const val BAR_WIDTH = 22
