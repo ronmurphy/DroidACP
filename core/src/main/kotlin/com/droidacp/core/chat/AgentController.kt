@@ -824,6 +824,10 @@ class AgentController(
         val sessionId = s.sessionId ?: return false
         if (!s.canChat) return false
         if (text.isBlank() && images.isEmpty()) return false
+        if (l.plasma && images.isEmpty() && (s.plasmaLlm?.protocol ?: 0) >= PlasmaLlm.TAB_MESSAGES && PlasmaLlm.isTabMessage(text)) {
+            sendToTabs(l, sessionId, text)
+            return true
+        }
         if (s.busy) {
             if (!s.canSteer) return false
             // 🛑 typed while the agent works: what the 🛑 button does, with the user's own words.
@@ -957,6 +961,31 @@ class AgentController(
         val why = "it was taken off on the computer before the agent's turn ended."
         _state.update { if (stillWaiting(it)) Transcript.addNote(Transcript.removeItem(it, key), "Your message wasn't sent: $why", ChatItem.Severity.Warning) else it }
         if (text.isNotBlank()) _events.tryEmit(AgentEvent.PromptFailed(_state.value.agentName, "Your message wasn't sent: $why", unsent = text))
+    }
+
+    /**
+     * `/msg …` or `/all …` (protocol 29): PlasmaLLM sends it to the tabs named and answers at
+     * once, also while this tab works. No bubble here, only its "Sent to…" line; if it wasn't
+     * sent (a name no tab has, say), why, and the text goes back into the message box.
+     */
+    private fun sendToTabs(l: Link, sessionId: String, text: String) {
+        fun noteHere(words: String, severity: ChatItem.Severity) =
+            _state.update { if (it.sessionId == sessionId) Transcript.addNote(it, words, severity) else it }
+        fun notSent(why: String, severity: ChatItem.Severity = ChatItem.Severity.Warning) {
+            noteHere("Your message wasn't sent: $why", severity)
+            if (l === link) _events.tryEmit(AgentEvent.PromptFailed(_state.value.agentName, "Your message wasn't sent: $why", unsent = text))
+        }
+        l.scope.launch {
+            try {
+                val result = l.client.prompt(sessionId, listOf(AcpClient.textBlock(text)))
+                noteHere(PlasmaLlm.sentWords(result.meta) ?: "Sent.", ChatItem.Severity.Info)
+            } catch (e: RpcException) {
+                val refused = PlasmaLlm.refusedPrompt(e.plasmaReason)
+                notSent(refused ?: e.message ?: "PlasmaLLM didn't say why.", if (refused != null || e.plasmaReason != null) ChatItem.Severity.Warning else ChatItem.Severity.Error)
+            } catch (e: ConnectionClosedException) {
+                notSent("the connection closed first.")
+            }
+        }
     }
 
     private fun startPrompt(l: Link, sessionId: String, text: String, images: List<ImageAttachment>) {

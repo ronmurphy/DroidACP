@@ -55,6 +55,10 @@ fun ChatState.stripPeople(people: PixelPeople = PixelPeople.default): List<Strip
     return tabs.map { tab -> stripPerson(tab, people) }
 }
 
+/** The tabs a `/msg` can name (protocol 29's `name`), each with its person, as the strip draws it. */
+fun ChatState.msgTabs(people: PixelPeople = PixelPeople.default): List<Pair<String, StripPerson>> =
+    plasmaLlm?.tabs?.mapNotNull { tab -> tab.name?.let { it to stripPerson(tab, people) } }.orEmpty()
+
 /**
  * [tab]'s person, as the strip draws it: the chat on screen's pose from DroidACP's own view of
  * it, the others' from PlasmaLLM's `activity` (protocol 9), else working or idle.

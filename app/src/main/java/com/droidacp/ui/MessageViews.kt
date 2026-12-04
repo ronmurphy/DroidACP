@@ -59,6 +59,8 @@ fun UserBubble(item: ChatItem.User) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     val accent = when {
+        // Sent from another tab with /msg or /all (protocol 29): blue, as PlasmaLLM shows it.
+        item.to != null -> Accent(ToTabsBlue, ToTabsBlueLight, ToTabsBlueDeep, "You – to ${item.to}")
         item.remote -> Accent(ClaudeOrange, ClaudeOrangeLight, ClaudeOrangeDeep, "You – remote message")
         item.steered -> Accent(SteeredPurple, SteeredPurpleLight, SteeredPurpleDeep, "You – while it worked")
         else -> null
@@ -120,6 +122,10 @@ private val ClaudeOrangeLight = Color(0xFFE8957A)
 private val ClaudeOrangeDeep = Color(0xFF9E4127)
 
 /** PlasmaLLM's purple for a message sent while the agent worked (protocol 23). */
+private val ToTabsBlue = Color(0xFF3498DB)
+private val ToTabsBlueLight = Color(0xFF85C1E9)
+private val ToTabsBlueDeep = Color(0xFF21618C)
+
 private val SteeredPurple = Color(0xFF9B59B6)
 private val SteeredPurpleLight = Color(0xFFC39BD3)
 private val SteeredPurpleDeep = Color(0xFF6C3483)

@@ -593,6 +593,17 @@ changes go through it, with a version bump. DroidACP's side:
   blocks, and once cold the row `#c8e6ff` with three plus-shaped sparkles `#6fb7ec` 3 sprite
   pixels above it (clear of the seated poses' chair legs). TalkBack hears it too. Tests:
   `CacheMeterTest`.
+- **Messages to other tabs** (protocol 29, `PlasmaLlm.TAB_MESSAGES`; the user's idea, step 1
+  of their combination "F", 2026-12-03). `_plasmallm/state`'s `tabs[].name` is each tab's
+  name. A typed `/msg …` or `/all …` goes through `AgentController.sendToTabs`: a plain
+  session/prompt even while this tab works (never steering), no bubble, and the answer's
+  `_meta["plasmallm/sent"].text` as a note; an error (`unknown_tab`) puts the text back in the
+  box. Composer suggests names after `/msg ` (`PlasmaLlm.msgQuery`: case-insensitive, longest
+  name first, a colon ends the list; `ChatState.msgTabs` gives each its person). A
+  user_message_chunk with `_meta["plasmallm/to"]` (`{all}` or `{tabs}`) becomes
+  `ChatItem.User.to`, its "[To …] " prefix dropped, and UserBubble heads it "You – to …" in
+  blue. Step 2 (later): chips in a "To:" row, a To picker, and "Send a message to …" on a
+  person's long press. Tests: `TabMessagesTest`.
 - **The Claude plan's use** (protocol 28, `PlanUse`; the user's request and pick, option B,
   2026-12-03). `_plasmallm/state` has `plan {session, sessionResetsAt, week, weekResetsAt}`
   (percents, ms), the whole account's; a Claude reply's `usage_update` has the same in

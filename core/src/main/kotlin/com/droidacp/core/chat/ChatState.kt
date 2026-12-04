@@ -44,7 +44,9 @@ sealed interface ChatItem {
      * PlasmaLLM until the turn ends; the prompt it then goes as replaces it. [blastTold]: PlasmaLLM
      * telling the agent what blast_radius found ([BlastReport.isMessage]); shown folded to a line,
      * under its card. [plasmaNote]: another of PlasmaLLM's own messages to the agent (its warnings,
-     * the code map's answer, the tour, a wake-up), shown with its badge, folded or whole.
+     * the code map's answer, the tour, a wake-up), shown with its badge, folded or whole. [to]: sent
+     * with /msg or /all (protocol 29), "all tabs" or the tabs' names, "You – to …"; its text
+     * without the "[To …] " the agent reads.
      */
     data class User(
         override val key: Long,
@@ -57,6 +59,7 @@ sealed interface ChatItem {
         val waiting: Boolean = false,
         val blastTold: Boolean = false,
         val plasmaNote: PlasmaNote? = null,
+        val to: String? = null,
     ) : ChatItem
 
     data class Agent(

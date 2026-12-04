@@ -527,7 +527,7 @@ private fun pixelPerfect(target: Dp): Dp {
     return with(density) { (perPixel * PixelPeople.SIZE).toDp() }
 }
 
-private fun spriteBitmap(pose: String, look: Look, moment: Moment = Moment.STILL): ImageBitmap =
+internal fun spriteBitmap(pose: String, look: Look, moment: Moment = Moment.STILL): ImageBitmap =
     PixelPeople.default.render(pose, look, moment).toImageBitmap()
 
 private fun Sprite.toImageBitmap(): ImageBitmap =
