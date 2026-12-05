@@ -14,10 +14,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.droidacp.core.acp.ModelSwitch
+import kotlinx.coroutines.launch
 
 /**
  * The agent's suggested switch of model (protocol 30), as the window's card: at `ask`, three
@@ -32,15 +33,22 @@ import com.droidacp.core.acp.ModelSwitch
  * once final, PlasmaLLM's own words. [onAnswer] null: this screen can't answer (not connected).
  */
 @Composable
-fun SwitchCard(card: ModelSwitch, onAnswer: ((key: String, choice: String) -> Unit)?) {
+fun SwitchCard(card: ModelSwitch, onAnswer: (suspend (key: String, choice: String) -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    // One answer at a time; the card's next state (or a refusal) ends the wait.
+    // One answer at a time. PlasmaLLM sends the card's new state before its answer, so once
+    // the answer is back (or refused) the buttons are the new state's.
     var answering by remember(card.key) { mutableStateOf(false) }
-    LaunchedEffect(card.state) { answering = false }
+    val scope = rememberCoroutineScope()
     fun answer(choice: String) {
         if (onAnswer == null || answering) return
         answering = true
-        onAnswer(card.key, choice)
+        scope.launch {
+            try {
+                onAnswer(card.key, choice)
+            } finally {
+                answering = false
+            }
+        }
     }
     val enabled = onAnswer != null && !answering
     Surface(

@@ -392,7 +392,7 @@ fun ChatScreen(
                         null
                     },
                     onSwitch = if (state.canChat) {
-                        { key, choice -> scope.launch { actions.answerSwitch(key, choice)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } } }
+                        { key, choice -> actions.answerSwitch(key, choice)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
                     } else {
                         null
                     },
@@ -577,7 +577,7 @@ private fun MessageList(
     developer: Boolean,
     onLoadEarlier: () -> Unit,
     onMark: ((key: String, notAProblem: Boolean) -> Unit)?,
-    onSwitch: ((key: String, choice: String) -> Unit)? = null,
+    onSwitch: (suspend (key: String, choice: String) -> Unit)? = null,
 ) {
     // Leave room at the top for the plan bar, which floats over the list.
     val topPadding = if (developer && state.plans.isNotEmpty()) 64.dp else 8.dp
