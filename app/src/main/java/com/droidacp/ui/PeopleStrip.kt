@@ -451,7 +451,7 @@ private fun NameLabel(person: StripPerson) {
     }
 }
 
-/** "ofr · Claude", the "·" kept with the agent, so a long name wraps before it. */
+/** "web · Claude", the "·" kept with the agent, so a long name wraps before it. */
 private fun nameAndAgent(person: StripPerson): String = person.name + (person.agent?.let { " ·\u00A0$it" } ?: "")
 
 /** "Reading files: README.md", for a label. */

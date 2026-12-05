@@ -19,21 +19,21 @@ import kotlin.test.assertTrue
 /** Protocol 29: `/msg` and `/all` to other tabs. */
 class TabMessagesTest {
     private fun json(s: String) = Json.parseToJsonElement(s).jsonObject
-    private val names = listOf("plasmaLLM", "plasmaLLM 2", "DroidACP", "ofr")
+    private val names = listOf("plasmaLLM", "plasmaLLM 2", "DroidACP", "web")
 
     @Test
     fun theNamesAfterMsgAreSuggested() {
         assertEquals(MsgQuery(5, names), PlasmaLlm.msgQuery("/msg ", names))
         assertEquals(MsgQuery(5, listOf("DroidACP")), PlasmaLlm.msgQuery("/msg dr", names))
         // A name already in the list isn't offered again; the next one starts after it.
-        assertEquals(MsgQuery(15, listOf("plasmaLLM 2", "DroidACP", "ofr")), PlasmaLlm.msgQuery("/msg plasmaLLM ", names))
+        assertEquals(MsgQuery(15, listOf("plasmaLLM 2", "DroidACP", "web")), PlasmaLlm.msgQuery("/msg plasmaLLM ", names))
         assertEquals(MsgQuery(15, listOf("DroidACP")), PlasmaLlm.msgQuery("/msg plasmaLLM D", names))
         // Longest first: "plasmaLLM 2" is one name.
-        assertEquals(MsgQuery(17, listOf("plasmaLLM", "DroidACP", "ofr")), PlasmaLlm.msgQuery("/msg plasmaLLM 2 ", names))
+        assertEquals(MsgQuery(17, listOf("plasmaLLM", "DroidACP", "web")), PlasmaLlm.msgQuery("/msg plasmaLLM 2 ", names))
         // The message has started: a word that isn't a name, or a colon.
-        assertNull(PlasmaLlm.msgQuery("/msg ofr please pull", names))
-        assertNull(PlasmaLlm.msgQuery("/msg ofr: Kognit finished", names))
-        assertNull(PlasmaLlm.msgQuery("/msg ofr :", names))
+        assertNull(PlasmaLlm.msgQuery("/msg web please pull", names))
+        assertNull(PlasmaLlm.msgQuery("/msg web: Kognit finished", names))
+        assertNull(PlasmaLlm.msgQuery("/msg web :", names))
         assertNull(PlasmaLlm.msgQuery("/all ", names))
         assertNull(PlasmaLlm.msgQuery("/msg dr", emptyList()))
     }
@@ -46,7 +46,7 @@ class TabMessagesTest {
 
     @Test
     fun whatGoesToOtherTabs() {
-        assertTrue(PlasmaLlm.isTabMessage("/msg ofr hi"))
+        assertTrue(PlasmaLlm.isTabMessage("/msg web hi"))
         assertFalse(PlasmaLlm.isTabMessage("/all"))
         assertTrue(PlasmaLlm.isTabMessage("/all please pull"))
         assertFalse(PlasmaLlm.isTabMessage("/allow"))

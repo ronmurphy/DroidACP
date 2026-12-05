@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prints `part paint-arm` for sprites.txt: the paint pose's forearm, hand, brush and stroke,
-with its frames (ofr's plan, 2026-11-29; docs/PIXEL-PEOPLE.md, The painter). It places each
+with its frames (a Godot project's plan, 2026-11-29; docs/PIXEL-PEOPLE.md, The painter). It places each
 piece from the hand's x, whether the brush is lifted and the stroke's length, so every step is
 exactly one cell, and writes each frame as only what changed. To change the loop, edit SEQ,
 run it, and paste its output over the part in sprites.txt:
