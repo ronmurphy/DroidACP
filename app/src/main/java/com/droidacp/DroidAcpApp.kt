@@ -250,6 +250,8 @@ class DroidAcpApp : Application() {
         // Tell the user about important things while they're in another app.
         appScope.launch {
             controller.events.collect { event ->
+                // Wherever the user is: a card that moved on takes its notification with it.
+                if (event is AgentEvent.SwitchSettled) return@collect Notifications.clearSwitch(this@DroidAcpApp, event.key)
                 if (isInForeground) return@collect
                 // Quiet on this device: the phone has this agent's notifications.
                 if (controller.state.value.profile?.let { it.offersTablet && it.quietHere } == true) return@collect
@@ -277,6 +279,8 @@ class DroidAcpApp : Application() {
                         "${event.agentName} disconnected",
                         event.reason,
                     )
+                    is AgentEvent.SwitchAsked -> Notifications.showSwitch(this@DroidAcpApp, event.agentName, event.card)
+                    is AgentEvent.SwitchSettled -> {}
                 }
             }
         }

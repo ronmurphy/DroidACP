@@ -6,6 +6,7 @@ import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.ConnectionRefusedException
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
+import com.droidacp.core.acp.ModelSwitch
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PermissionOutcome
@@ -70,6 +71,12 @@ sealed interface AgentEvent {
 
     /** A message failed. [unsent] is its text when the agent never got it, so it isn't lost. */
     data class PromptFailed(val agentName: String, val message: String, val unsent: String?) : AgentEvent
+
+    /** The agent suggests a switch of model and waits for an answer (protocol 30): a silent notification. */
+    data class SwitchAsked(val agentName: String, val card: ModelSwitch) : AgentEvent
+
+    /** That card has moved on (answered here or elsewhere): its notification goes. */
+    data class SwitchSettled(val key: String) : AgentEvent
 }
 
 /** An image to attach to a prompt (already base64 encoded). */
@@ -1967,7 +1974,11 @@ class AgentController(
                 is PlasmaEvent.Switch -> when {
                     event.card.sessionId in left -> {}
                     event.earlier -> earlier = earlier?.let { page -> if (page.sessionId == event.card.sessionId) Transcript.addSwitch(page, event.card) else page }
-                    else -> _state.update { s -> if (s.sessionId == event.card.sessionId) Transcript.addSwitch(s, event.card) else s }
+                    else -> {
+                        val shown = _state.value.sessionId == event.card.sessionId
+                        _state.update { s -> if (s.sessionId == event.card.sessionId) Transcript.addSwitch(s, event.card) else s }
+                        if (shown) _events.tryEmit(if (event.card.asks) AgentEvent.SwitchAsked(_state.value.agentName, event.card) else AgentEvent.SwitchSettled(event.card.key))
+                    }
                 }
                 // A mark is the project folder's, so another chat's there counts too.
                 is PlasmaEvent.BlastMarked -> _state.update { s ->

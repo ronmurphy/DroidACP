@@ -1,5 +1,6 @@
 package com.droidacp.core
 
+import com.droidacp.core.acp.ModelSwitch
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PlasmaChat
@@ -683,6 +684,39 @@ class PlasmaLlmTest {
     }
 
     @Test
+    fun aSuggestedSwitchOfModelIsShownAndAnswered() = runBlocking {
+        val c = controller { protocol = PlasmaLlm.MODEL_SWITCH }
+        c.connect(plasmaProfile)
+        c.joined("chat-a")
+        val events = scope.eventsOf(c)
+        fun card(state: String, session: String = "chat-a") = buildJsonObject {
+            put("sessionId", session); put("key", "switch-1"); put("agent", "Claude"); put("model", "claude-sonnet-5-5")
+            put("target", "Sonnet 5.5"); put("current", "Opus 5.5"); put("why", "Routine edits."); put("tokens", 122000); put("state", state)
+        }
+        // Another chat's card isn't this one's, and isn't notified.
+        host.notify(PlasmaLlm.MODEL_SWITCH_METHOD, card("ask", "chat-b"))
+        host.notify(PlasmaLlm.MODEL_SWITCH_METHOD, card("ask"))
+        c.waitFor("the card") { s -> s.items.any { it is ChatItem.Switch } }
+        withTimeout(5_000) { while (events.none { it is AgentEvent.SwitchAsked }) delay(10) }
+        assertEquals(1, events.count { it is AgentEvent.SwitchAsked })
+
+        // Answered: PlasmaLLM is asked; its new state takes the notification away.
+        assertNull(c.answerSwitch("switch-1", ModelSwitch.LATER))
+        val asked = host.waitForRequests(PlasmaLlm.MODEL_SWITCH_ANSWER, 1).single()
+        assertEquals(listOf("chat-a", "switch-1", "later"), listOf(asked.str("sessionId"), asked.str("key"), asked.str("choice")))
+        host.notify(PlasmaLlm.MODEL_SWITCH_METHOD, card("waiting"))
+        c.waitFor("waiting") { s -> (s.items.single { it is ChatItem.Switch } as ChatItem.Switch).card.cancellable }
+        withTimeout(5_000) { while (events.none { it == AgentEvent.SwitchSettled("switch-1") }) delay(10) }
+        assertEquals(1, c.state.value.items.count { it is ChatItem.Switch })
+
+        // Answered already (in the window): quiet. Refused otherwise: the user is told why.
+        host.switchError = RpcError(-32602, "Already answered.", buildJsonObject { putJsonObject("plasmallm") { put("reason", "not_pending") } })
+        assertNull(c.answerSwitch("switch-1", ModelSwitch.KEEP))
+        host.switchError = RpcError(-32602, "No such chat.", null)
+        assertEquals("No such chat.", c.answerSwitch("switch-1", ModelSwitch.KEEP))
+    }
+
+    @Test
     fun anOlderPlasmaLlmTakesNoMarks() = runBlocking {
         val c = controller { protocol = PlasmaLlm.STEERING }
         c.connect(plasmaProfile)
@@ -962,6 +996,10 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
     /** `_plasmallm/blast_not_a_problem` fails with this (protocol 24). */
     @Volatile
     var blastError: RpcError? = null
+
+    /** `_plasmallm/model_switch_answer` fails with this (protocol 30). */
+    @Volatile
+    var switchError: RpcError? = null
     val permissionReply = kotlinx.coroutines.CompletableDeferred<JsonObject>()
     private var newChats = 0
     private var nextId = 1000L
@@ -1218,6 +1256,10 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
             }
             PlasmaLlm.BLAST_NOT_A_PROBLEM -> {
                 val e = blastError
+                if (e != null) error(id, e) else reply(id, JsonObject(emptyMap()))
+            }
+            PlasmaLlm.MODEL_SWITCH_ANSWER -> {
+                val e = switchError
                 if (e != null) error(id, e) else reply(id, JsonObject(emptyMap()))
             }
             "_session/steering" -> {
