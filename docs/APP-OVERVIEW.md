@@ -582,6 +582,24 @@ changes go through it, with a version bump. DroidACP's side:
     (`BlastReport.fromMessage`, `ChatView.toldCards`), with "Not a problem" only from 24,
     by the key PlasmaLLM documents (file, name and reason). Tests: `BlastTest`, and two
     in `PlasmaLlmTest`.
+- **A suggested switch of model** (protocol 30, `PlasmaLlm.MODEL_SWITCH`; PlasmaLLM's
+  TASKLIST 68, e7f144d, its doc's "The agent's suggested switch of model (version 30)").
+  The agent calls compact_after_turn with `model` (and `effort`, `why`); PlasmaLLM asks
+  with a card, the same in its window and on every device.
+  - `_plasmallm/model_switch` brings the card (`ModelSwitch.parse`) when it's added and on
+    every change of `state`: `ask` (three buttons), `compacting`, `waiting` (Cancel), and
+    `switching`, then a final one (`done`, `kept`, `replaced`, `failed`) with PlasmaLLM's
+    words in `outcome`. `Transcript.addSwitch` keeps one `ChatItem.Switch` per `key`,
+    updated in place; a card with `_meta.plasmallm.earlier` goes into the earlier page.
+    Drawn in `ui/SwitchCard.kt`, in both views.
+  - The buttons send `_plasmallm/model_switch_answer {sessionId, key, choice}` (`now`,
+    `later`, `keep`; `AgentController.answerSwitch`). PlasmaLLM sends the new state before
+    its answer, so the card changes by itself. `not_pending` (answered elsewhere first) is
+    quiet; another refusal is shown.
+  - In the background, `AgentEvent.SwitchAsked` posts a silent notification
+    (`Notifications.showSwitch`, its own id), and `SwitchSettled`, any later state of
+    that card, takes it away. Nothing waits on the phone. Tests: `ModelSwitchTest`, and
+    one in `PlasmaLlmTest`.
 - **The prompt-cache meter** (protocol 26, `PlasmaCache`; the user's go, 2026-12-03, in
   PlasmaLLM's design). Each Claude tab in `_plasmallm/state`'s `tabs` has `cache {coldAt,
   ttl, tokens}`, left out for other agents and before a chat's first request (and, before
@@ -969,7 +987,7 @@ Roughly in order of value:
 
 | To change... | Look at |
 | --- | --- |
-| What the chat screen shows | `app/.../ui/ChatScreen.kt`, `MessageViews.kt`, `ToolCallCard.kt`, `AppMessages.kt` (PlasmaLLM's own messages), `BlastCard.kt` |
+| What the chat screen shows | `app/.../ui/ChatScreen.kt`, `MessageViews.kt`, `ToolCallCard.kt`, `AppMessages.kt` (PlasmaLLM's own messages), `BlastCard.kt`, `SwitchCard.kt` |
 | How updates change the chat | `core/.../chat/Transcript.kt` (+ `TranscriptTest`) |
 | Protocol requests / parsing | `core/.../acp/AcpClient.kt`, `AcpTypes.kt` |
 | Connection lifecycle, resume | `core/.../chat/AgentController.kt` |
