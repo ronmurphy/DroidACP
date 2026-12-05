@@ -114,6 +114,7 @@ object ChatDigest {
             Row(if (item.severity == ChatItem.Severity.Info) Kind.Note else Kind.Problem, it.take(USER_CHARS))
         }
         is ChatItem.Blast -> Row(Kind.Problem, item.report.title)
+        is ChatItem.Switch -> Row(Kind.Note, "Switch to ${item.card.target}?")
         is ChatItem.Tool, is ChatItem.Thought -> null
     }
 

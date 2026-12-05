@@ -21,7 +21,8 @@ object ChatView {
             is ChatItem.Thought -> developer
             is ChatItem.Tool -> developer || picturesOf(item.call).isNotEmpty()
             // What blast_radius found shows in both views, as on the computer.
-            is ChatItem.Agent, is ChatItem.Note, is ChatItem.Blast -> true
+            // And so does the agent's suggested switch of model.
+            is ChatItem.Agent, is ChatItem.Note, is ChatItem.Blast, is ChatItem.Switch -> true
         }
     }
 

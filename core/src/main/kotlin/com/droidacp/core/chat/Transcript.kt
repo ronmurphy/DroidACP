@@ -96,6 +96,17 @@ object Transcript {
         return state.copy(items = state.items + ChatItem.Blast(state.nextKey, report), nextKey = state.nextKey + 1)
     }
 
+    /**
+     * The agent's suggested switch of model (protocol 30): a card PlasmaLLM sends again (the same
+     * key) is updated where it is, since each state replaces the one before; a new one comes last.
+     */
+    fun addSwitch(state: ChatState, card: com.droidacp.core.acp.ModelSwitch): ChatState {
+        val at = state.items.indexOfFirst { it is ChatItem.Switch && it.card.key == card.key }
+        if (at < 0) return state.copy(items = state.items + ChatItem.Switch(state.nextKey, card), nextKey = state.nextKey + 1)
+        val old = state.items[at] as ChatItem.Switch
+        return if (old.card == card) state else state.copy(items = state.items.toMutableList().also { it[at] = old.copy(card = card) })
+    }
+
     /** Human readable explanation of why a turn ended, or null for a normal end. */
     fun describeStopReason(reason: String): String? = when (reason) {
         "end_turn" -> null

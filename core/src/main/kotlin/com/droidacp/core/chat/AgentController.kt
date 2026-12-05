@@ -593,6 +593,30 @@ class AgentController(
     }
 
     /**
+     * Answer the agent's suggested switch of model [key] in the open chat (protocol 30), as the
+     * window's buttons do: [choice] is [ModelSwitch.NOW], [ModelSwitch.LATER] or
+     * [ModelSwitch.KEEP]. The card's new state comes from PlasmaLLM before the answer. Null when
+     * done, or when the card no longer takes it (`not_pending`: answered on another screen
+     * first, replaced or gone; the card shows the state it last got); else why not, in words.
+     */
+    suspend fun answerSwitch(key: String, choice: String): String? {
+        val l = link ?: return "DroidACP isn't connected to PlasmaLLM."
+        val sessionId = _state.value.sessionId
+        if (!l.plasma || sessionId == null) return "DroidACP isn't connected to PlasmaLLM."
+        return try {
+            l.client.modelSwitchAnswer(sessionId, key, choice)
+            null
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            when {
+                e is RpcException && e.plasmaReason == "not_pending" -> null
+                e is RpcException -> e.message ?: "PlasmaLLM didn't take it."
+                else -> "PlasmaLLM didn't answer: ${e.message}"
+            }
+        }
+    }
+
+    /**
      * Mark blast_radius's finding [key] as not a problem in the open chat's project folder, or
      * take that back ([notAProblem] false), protocol 24. The card changes at once, and every
      * screen's when PlasmaLLM says so. Null when done, else why not, in words for the user; the
@@ -1938,6 +1962,12 @@ class AgentController(
                     event.sessionId in left -> {}
                     event.earlier -> earlier = earlier?.let { page -> if (page.sessionId == event.sessionId) Transcript.addBlast(page, event.report) else page }
                     else -> _state.update { s -> if (s.sessionId == event.sessionId) Transcript.addBlast(s, event.report) else s }
+                }
+                // The agent's suggested switch of model: updated where it is, or in the earlier page being read.
+                is PlasmaEvent.Switch -> when {
+                    event.card.sessionId in left -> {}
+                    event.earlier -> earlier = earlier?.let { page -> if (page.sessionId == event.card.sessionId) Transcript.addSwitch(page, event.card) else page }
+                    else -> _state.update { s -> if (s.sessionId == event.card.sessionId) Transcript.addSwitch(s, event.card) else s }
                 }
                 // A mark is the project folder's, so another chat's there counts too.
                 is PlasmaEvent.BlastMarked -> _state.update { s ->
