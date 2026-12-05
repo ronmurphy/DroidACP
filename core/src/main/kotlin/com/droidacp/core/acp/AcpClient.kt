@@ -193,6 +193,18 @@ class AcpClient(
         )
     }
 
+    /** Answer the agent's suggested switch of model [key] in [sessionId]: `now`, `later` or `keep` (protocol 30). */
+    suspend fun modelSwitchAnswer(sessionId: String, key: String, choice: String) {
+        rpc.request(
+            PlasmaLlm.MODEL_SWITCH_ANSWER,
+            buildJsonObject {
+                put("sessionId", sessionId)
+                put("key", key)
+                put("choice", choice)
+            },
+        )
+    }
+
     /** Mark blast_radius's finding [key] in [sessionId]'s project folder as not a problem, or take that back (protocol 24). */
     suspend fun blastNotAProblem(sessionId: String, key: String, notAProblem: Boolean) {
         rpc.request(

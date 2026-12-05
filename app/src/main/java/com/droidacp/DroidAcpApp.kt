@@ -15,6 +15,7 @@ import com.droidacp.core.cloud.CloudAgentConfig
 import com.droidacp.core.cloud.CloudTransport
 import com.droidacp.core.tablet.Tablet
 import com.droidacp.core.chat.AgentEvent
+import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ConnectionStatus
 import com.droidacp.core.chat.Profile
 import com.droidacp.core.chat.ProfileKind
@@ -250,6 +251,8 @@ class DroidAcpApp : Application() {
         // Tell the user about important things while they're in another app.
         appScope.launch {
             controller.events.collect { event ->
+                // Wherever the user is: a card that moved on takes its notification with it.
+                if (event is AgentEvent.SwitchSettled) return@collect Notifications.clearSwitch(this@DroidAcpApp, event.key)
                 if (isInForeground) return@collect
                 // Quiet on this device: the phone has this agent's notifications.
                 if (controller.state.value.profile?.let { it.offersTablet && it.quietHere } == true) return@collect
@@ -258,9 +261,12 @@ class DroidAcpApp : Application() {
                         // Offer Reply when the chat it finished in is still open and ready for a message.
                         val s = controller.state.value
                         val replyTo = event.sessionId?.takeIf { it == s.sessionId && s.canChat && !s.busy }
+                        // A switch of model still asked in that turn: one notification, not two.
+                        val asking = s.items.lastOrNull { it is ChatItem.Switch && it.card.asks } as ChatItem.Switch?
+                        if (asking != null) Notifications.clearSwitch(this@DroidAcpApp, asking.card.key)
                         Notifications.showEvent(
                             this@DroidAcpApp,
-                            "${event.agentName} finished",
+                            "${event.agentName} finished" + (asking?.let { ", and suggests switching to ${it.card.target}" } ?: ""),
                             event.lastText?.take(400) ?: "Stop reason: ${event.stopReason}",
                             replyTo = replyTo,
                             agentName = event.agentName,
@@ -277,6 +283,8 @@ class DroidAcpApp : Application() {
                         "${event.agentName} disconnected",
                         event.reason,
                     )
+                    is AgentEvent.SwitchAsked -> Notifications.showSwitch(this@DroidAcpApp, event.agentName, event.card)
+                    is AgentEvent.SwitchSettled -> {}
                 }
             }
         }

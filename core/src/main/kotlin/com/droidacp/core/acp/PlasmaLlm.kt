@@ -49,9 +49,10 @@ object PlasmaLlm {
      * problem" ([BLAST]); 25, each device follows its own tab ([OWN_TAB]); 26, each Claude tab's
      * prompt cache, for the meter on its person's bar ([PlasmaCache]); 27, a compacted chat's cache
      * as cold, which needed nothing here; 28, the Claude plan's use for the usage bar ([PlanUse]);
-     * 29, `/msg` and `/all` to other tabs, and tabs' names ([TAB_MESSAGES]).
+     * 29, `/msg` and `/all` to other tabs, and tabs' names ([TAB_MESSAGES]); 30, the agent's
+     * suggested switch of model, as a card ([MODEL_SWITCH]).
      */
-    const val PROTOCOL = 29
+    const val PROTOCOL = 30
 
     /** PlasmaLLM takes a tablet from a companion (protocol 2): `mcp/message` and the rest. */
     const val TABLET_PROTOCOL = 2
@@ -125,6 +126,16 @@ object PlasmaLlm {
     const val BLAST_METHOD = "_plasmallm/blast"
     const val BLAST_NOT_A_PROBLEM = "_plasmallm/blast_not_a_problem"
     const val BLAST_MARKED = "_plasmallm/blast_marked"
+
+    /**
+     * The agent's suggested switch of model, as a card (protocol 30): [MODEL_SWITCH_METHOD]
+     * brings it on every change of its state ([ModelSwitch.parse]), and [MODEL_SWITCH_ANSWER]
+     * `{sessionId, key, choice}` answers it as the window's buttons do (`not_pending`: it no
+     * longer takes that answer, so the device just shows the state it last got).
+     */
+    const val MODEL_SWITCH = 30
+    const val MODEL_SWITCH_METHOD = "_plasmallm/model_switch"
+    const val MODEL_SWITCH_ANSWER = "_plasmallm/model_switch_answer"
 
     /**
      * Each device follows its own tab (protocol 25; PlasmaLLM's docs/device-own-tab.md, the
@@ -851,6 +862,9 @@ sealed interface PlasmaEvent {
     /** A finding was marked as not a problem, or that was taken back, on any screen (protocol 24). */
     data class BlastMarked(val mark: BlastMark) : PlasmaEvent
 
+    /** The agent's suggested switch of model, in its latest state (protocol 30); [earlier] as for [Blast]. */
+    data class Switch(val card: ModelSwitch, val earlier: Boolean = false) : PlasmaEvent
+
     companion object {
         fun parse(method: String, params: JsonObject): PlasmaEvent? = when (method) {
             PlasmaLlm.STATE -> State(PlasmaChat.parse(params), params.bool("tabletTools"), PlasmaTab.parseAll(params), PlanUse.parseState(params.obj("plan")))
@@ -886,6 +900,9 @@ sealed interface PlasmaEvent {
             PlasmaLlm.BLAST_METHOD -> BlastReport.parse(params)?.let {
                 // In an earlier page, marked in its params' `_meta`, as the updates are marked in theirs.
                 Blast(params.str("sessionId") ?: "", it, params.obj("_meta")?.obj("plasmallm")?.bool("earlier") == true)
+            }
+            PlasmaLlm.MODEL_SWITCH_METHOD -> ModelSwitch.parse(params)?.let {
+                Switch(it, params.obj("_meta")?.obj("plasmallm")?.bool("earlier") == true)
             }
             PlasmaLlm.BLAST_MARKED -> {
                 val key = params.str("key")

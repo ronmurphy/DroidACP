@@ -86,6 +86,9 @@ sealed interface ChatItem {
 
     /** What blast_radius found after a turn, sent as a card (protocol 24). */
     data class Blast(override val key: Long, val report: BlastReport) : ChatItem
+
+    /** The agent's suggested switch of model, in its latest state (protocol 30). */
+    data class Switch(override val key: Long, val card: com.droidacp.core.acp.ModelSwitch) : ChatItem
 }
 
 /** The same item with another [ChatItem.key] (an earlier page's, put before the chat's). */
@@ -96,6 +99,7 @@ fun ChatItem.withKey(key: Long): ChatItem = when (this) {
     is ChatItem.Tool -> copy(key = key)
     is ChatItem.Note -> copy(key = key)
     is ChatItem.Blast -> copy(key = key)
+    is ChatItem.Switch -> copy(key = key)
 }
 
 /** A permission question waiting for the user. The answer goes to [AgentController.answerPermission]. */

@@ -143,6 +143,9 @@ interface ChatActions {
     /** blast_radius's "Not a problem" for finding [key], or Undo (protocol 24). Null when done, else why not. */
     suspend fun blastNotAProblem(key: String, notAProblem: Boolean): String?
 
+    /** Answer the agent's suggested switch of model (protocol 30): `now`, `later` or `keep`. Null when done. */
+    suspend fun answerSwitch(key: String, choice: String): String? = null
+
     /** Show [cwd]'s to-do list (protocol 17; null: the open chat's folder), into [ChatState.todo]. */
     fun openTodo(cwd: String?)
     fun refreshTodo()
@@ -388,6 +391,11 @@ fun ChatScreen(
                     } else {
                         null
                     },
+                    onSwitch = if (state.canChat) {
+                        { key, choice -> actions.answerSwitch(key, choice)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() } }
+                    } else {
+                        null
+                    },
                 )
             }
 
@@ -569,6 +577,7 @@ private fun MessageList(
     developer: Boolean,
     onLoadEarlier: () -> Unit,
     onMark: ((key: String, notAProblem: Boolean) -> Unit)?,
+    onSwitch: (suspend (key: String, choice: String) -> Unit)? = null,
 ) {
     // Leave room at the top for the plan bar, which floats over the list.
     val topPadding = if (developer && state.plans.isNotEmpty()) 64.dp else 8.dp
@@ -635,6 +644,7 @@ private fun MessageList(
                 }
                 is ChatItem.Note -> NoteView(item)
                 is ChatItem.Blast -> BlastCard(item.report, state.blastMarks, onMark)
+                is ChatItem.Switch -> SwitchCard(item.card, onSwitch)
             }
         }
         if (state.busy) {

@@ -6,6 +6,7 @@ import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.ConnectionRefusedException
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
+import com.droidacp.core.acp.ModelSwitch
 import com.droidacp.core.acp.OpenElsewhere
 import com.droidacp.core.acp.OpenElsewhereChoice
 import com.droidacp.core.acp.PermissionOutcome
@@ -70,6 +71,12 @@ sealed interface AgentEvent {
 
     /** A message failed. [unsent] is its text when the agent never got it, so it isn't lost. */
     data class PromptFailed(val agentName: String, val message: String, val unsent: String?) : AgentEvent
+
+    /** The agent suggests a switch of model and waits for an answer (protocol 30): a silent notification. */
+    data class SwitchAsked(val agentName: String, val card: ModelSwitch) : AgentEvent
+
+    /** That card has moved on (answered here or elsewhere): its notification goes. */
+    data class SwitchSettled(val key: String) : AgentEvent
 }
 
 /** An image to attach to a prompt (already base64 encoded). */
@@ -589,6 +596,30 @@ class AgentController(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             "PlasmaLLM didn't answer: ${e.message}"
+        }
+    }
+
+    /**
+     * Answer the agent's suggested switch of model [key] in the open chat (protocol 30), as the
+     * window's buttons do: [choice] is [ModelSwitch.NOW], [ModelSwitch.LATER] or
+     * [ModelSwitch.KEEP]. The card's new state comes from PlasmaLLM before the answer. Null when
+     * done, or when the card no longer takes it (`not_pending`: answered on another screen
+     * first, replaced or gone; the card shows the state it last got); else why not, in words.
+     */
+    suspend fun answerSwitch(key: String, choice: String): String? {
+        val l = link ?: return "DroidACP isn't connected to PlasmaLLM."
+        val sessionId = _state.value.sessionId
+        if (!l.plasma || sessionId == null) return "DroidACP isn't connected to PlasmaLLM."
+        return try {
+            l.client.modelSwitchAnswer(sessionId, key, choice)
+            null
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            when {
+                e is RpcException && e.plasmaReason == "not_pending" -> null
+                e is RpcException -> e.message ?: "PlasmaLLM didn't take it."
+                else -> "PlasmaLLM didn't answer: ${e.message}"
+            }
         }
     }
 
@@ -1938,6 +1969,16 @@ class AgentController(
                     event.sessionId in left -> {}
                     event.earlier -> earlier = earlier?.let { page -> if (page.sessionId == event.sessionId) Transcript.addBlast(page, event.report) else page }
                     else -> _state.update { s -> if (s.sessionId == event.sessionId) Transcript.addBlast(s, event.report) else s }
+                }
+                // The agent's suggested switch of model: updated where it is, or in the earlier page being read.
+                is PlasmaEvent.Switch -> when {
+                    event.card.sessionId in left -> {}
+                    event.earlier -> earlier = earlier?.let { page -> if (page.sessionId == event.card.sessionId) Transcript.addSwitch(page, event.card) else page }
+                    else -> {
+                        val shown = _state.value.sessionId == event.card.sessionId
+                        _state.update { s -> if (s.sessionId == event.card.sessionId) Transcript.addSwitch(s, event.card) else s }
+                        if (shown) _events.tryEmit(if (event.card.asks) AgentEvent.SwitchAsked(_state.value.agentName, event.card) else AgentEvent.SwitchSettled(event.card.key))
+                    }
                 }
                 // A mark is the project folder's, so another chat's there counts too.
                 is PlasmaEvent.BlastMarked -> _state.update { s ->

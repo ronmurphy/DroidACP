@@ -14,6 +14,7 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.droidacp.MainActivity
 import com.droidacp.R
+import com.droidacp.core.acp.ModelSwitch
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.ConnectionStatus
 import com.droidacp.core.chat.TabletUse
@@ -25,6 +26,10 @@ object Notifications {
     private const val CHANNEL_EVENTS = "events"
     const val ID_ONGOING = 1
     private const val ID_EVENT = 2
+    private const val ID_SWITCH = 3
+
+    /** The card the switch notification is for, so a later state of another card leaves it. */
+    @Volatile private var switchKey: String? = null
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -194,8 +199,35 @@ object Notifications {
         notify(context, builder.build())
     }
 
+    /**
+     * The agent suggests a switch of model (protocol 30): a silent notification, since nothing
+     * waits on the phone (the laptop's window asks too). Tapping it opens the chat and its card.
+     */
+    fun showSwitch(context: Context, agentName: String, card: ModelSwitch) {
+        if (!canNotify(context)) return
+        val who = card.agent.ifEmpty { agentName }
+        val text = "$who suggests going on with ${card.target}" + (if (card.current.isNotEmpty()) " (now ${card.current})." else ".") +
+            (if (card.why.isNotEmpty()) "\n\n“${card.why}”" else "")
+        val notification = event(context, "Switch to ${card.target}?", text)
+            .setSilent(true)
+            .setContentIntent(openApp(context, focusInput = false, requestCode = 7))
+            .build()
+        switchKey = card.key
+        context.getSystemService(NotificationManager::class.java)?.notify(ID_SWITCH, notification)
+    }
+
+    /** That card was answered (here, in the window or by a newer one): its notification goes. */
+    fun clearSwitch(context: Context, key: String) {
+        if (key != switchKey) return
+        switchKey = null
+        context.getSystemService(NotificationManager::class.java)?.cancel(ID_SWITCH)
+    }
+
     fun clearEvents(context: Context) {
-        context.getSystemService(NotificationManager::class.java)?.cancel(ID_EVENT)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(ID_EVENT)
+        switchKey = null
+        manager.cancel(ID_SWITCH)
     }
 
     fun canNotify(context: Context): Boolean =
