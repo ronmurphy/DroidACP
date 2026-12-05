@@ -550,3 +550,10 @@ DROIDACP_BRIDGE_URL=ws://127.0.0.1:18765 DROIDACP_BRIDGE_TOKEN=test ./gradlew :c
   server-side fallback (a beta feature), which retries on another model.
 - DroidACP advertises no file-system or terminal capabilities to agents: a bridge
   agent runs on another machine, and the built-in one has its own tools.
+
+## License
+
+GPL-2.0-or-later, as PlasmaLLM is (the text is in `LICENSE`). The bridge's two files,
+`bridge/acp-bridge.js` and `bridge/mock-agent.js`, are MIT, as each one says, so the
+bridge can be copied next to any agent. `gradlew` and `gradlew.bat` are Gradle's
+(Apache-2.0).
