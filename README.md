@@ -5,24 +5,27 @@ chat with coding agents from an Android phone or tablet, with a home-screen widg
 
 <table>
 <tr>
-<td align="center" valign="top"><img src="docs/images/phone-diff.png" width="170" alt="The agent's edit of weather.py as a diff: lines taken out in red, lines added in green, under the plan bar, 4 of 4 done."><br><sub>Edits as diffs</sub></td>
-<td align="center" valign="top"><img src="docs/images/phone-done.png" width="170" alt="The finished turn: three edits and the test run as closed cards, the agent's summary, and above the message box a pixel person for each of the computer's three project tabs."><br><sub>Done, and who's doing what</sub></td>
-<td align="center" valign="top"><img src="docs/images/phone-model-switch.png" width="170" alt="A card titled Switch to Sonnet?, with the agent's reason, what each choice costs, and three buttons: Compact now and switch, Switch at the next compaction, Keep Opus at High."><br><sub>A cheaper model, when you choose</sub></td>
-<td align="center" valign="top"><img src="docs/images/phone-chats.png" width="170" alt="The Chats panel: the chat open now, buttons for a new chat or a new tab, the computer's other tabs (one of them Codex), and this folder's chats with stars for bookmarks."><br><sub>Every tab on the computer</sub></td>
-<td align="center" valign="top"><img src="docs/images/phone-dark.png" width="170" alt="The same chat in the dark theme, in Claude's orange: the request, the agent's thinking folded to one line, and its read of weather.py."><br><sub>Dark, in the agent's colours</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/images/phone-standard.png" width="260" alt="The Standard view of a chat: asked how to make a lasagne recipe for 10 instead of 4, the agent answers with a table of amounts, then adds a servings box to the recipe site. Its file reads and edits aren't shown."><br><sub><b>Standard view</b>: just the conversation</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/images/phone-diff.png" width="260" alt="The Developer view: the agent's edit of weather.py as a diff, lines taken out in red and added in green, under the plan bar, 4 of 4 done."><br><sub><b>Developer view</b>: every edit as a diff</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/images/phone-done.png" width="260" alt="The finished turn: three edits and the test run as closed cards, the agent's summary, a pixel person for each of the computer's three project tabs, and bars for the chat, the 5-hour session and the week."><br><sub>Done, who's doing what, and what's used</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="33%"><img src="docs/images/phone-model-switch.png" width="260" alt="A card titled Switch to Sonnet?, with the agent's reason, what each choice costs, and three buttons: Compact now and switch, Switch at the next compaction, Keep Opus at High."><br><sub>A cheaper model, when you choose</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/images/phone-chats.png" width="260" alt="The Chats panel: the chat open now, buttons for a new chat or a new tab, the computer's other tabs (one of them Codex), and this folder's chats with stars for bookmarks."><br><sub>Every tab on the computer</sub></td>
+<td align="center" valign="top" width="33%"><img src="docs/images/phone-dark.png" width="260" alt="The same chat in the dark theme, in Claude's orange: the request, the agent's thinking folded to one line, and its read of weather.py."><br><sub>Dark, in the agent's colours</sub></td>
 </tr>
 </table>
 
-<sub>A staged demo on an Android emulator: PlasmaLLM's test agent on the same small example project as [PlasmaLLM's README](https://github.com/ronmurphy/PlasmaLLM).</sub>
+<sub>A staged demo on an Android emulator: PlasmaLLM's test agent on the same example projects as [PlasmaLLM's README](https://github.com/ronmurphy/PlasmaLLM).</sub>
 
 ## Why DroidACP
 
 - **Your agents, away from your desk.** Reply, approve or reject what the agent asks
   for, stop a turn, or start a new chat, from your phone. A notification says when a
   turn ends or the agent needs you, and its **Reply** answers without opening the app.
-- **You see what it does.** Tool calls show as cards, edits as diffs, with the agent's
-  plan and thinking (the Developer view), or just the conversation and its pictures
-  (the Standard view).
+- **Just chat, or see everything.** The Standard view shows only the conversation and
+  its pictures, for when you just want to talk to the agent. The Developer view adds
+  its tool calls as cards, its edits as diffs, its plan and its thinking.
 - **Any ACP agent, with or without a computer.** Claude Code, Codex, Gemini CLI and
   others on your computer through a bridge of one file, or Claude built into the app
   (your Anthropic API key) or running in Anthropic's cloud.
