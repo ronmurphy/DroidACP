@@ -60,6 +60,13 @@ fun ChatState.msgTabs(people: PixelPeople = PixelPeople.default): List<Pair<Stri
     plasmaLlm?.tabs?.mapNotNull { tab -> tab.name?.let { it to stripPerson(tab, people) } }.orEmpty()
 
 /**
+ * The To button and a person's "Send a Message to …" are offered (`/msg` step 2): PlasmaLLM
+ * takes messages to tabs (protocol 29) and has more than one tab, as in the window.
+ */
+fun ChatState.offersTabMessages(): Boolean =
+    (plasmaLlm?.protocol ?: 0) >= com.droidacp.core.acp.PlasmaLlm.TAB_MESSAGES && (plasmaLlm?.tabs?.count { it.name != null } ?: 0) > 1
+
+/**
  * [tab]'s person, as the strip draws it: the chat on screen's pose from DroidACP's own view of
  * it, the others' from PlasmaLLM's `activity` (protocol 9), else working or idle.
  */

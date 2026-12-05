@@ -84,6 +84,9 @@ import com.droidacp.core.chat.TabClose
 import com.droidacp.core.chat.TabProblem
 import com.droidacp.core.acp.PlasmaAgent
 import com.droidacp.core.people.stripPeople
+import com.droidacp.core.people.msgTabs
+import com.droidacp.core.people.offersTabMessages
+import com.droidacp.core.acp.MsgChips
 import com.droidacp.core.chat.ConnectionStatus
 import com.droidacp.core.chat.toolProgressNow
 import kotlinx.coroutines.launch
@@ -236,6 +239,10 @@ fun ChatScreen(
             go()
         }
     }
+    // The tabs the message being written goes to (`/msg` step 2): a person's menu adds one.
+    var chips by rememberSaveable(stateSaver = MsgChipsSaver) { mutableStateOf(MsgChips()) }
+    // "Send a Message to …" focuses the box, with the keyboard up.
+    var messageFocus by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
     val follower = remember(listState) { EndFollower(listState) }
     val scope = rememberCoroutineScope()
@@ -327,13 +334,21 @@ fun ChatScreen(
                         onOpen = { person -> switchChat(person.sessionId) { actions.openChat(person.sessionId, person.cwd) } },
                         onBreak = actions::setBreak,
                         onClose = if (state.offersAgents) actions::closeTab else null,
+                        // Each person's tab name for /msg, when messages to tabs are offered.
+                        messageNames = if (state.offersTabMessages() && state.canChat) state.msgTabs().associate { (name, person) -> person.sessionId to name } else emptyMap(),
+                        onMessage = { name ->
+                            chips = chips.picked(name)
+                            messageFocus++
+                        },
                     )
                 }
                 Composer(
                 state = state,
                 actions = actions,
                 attachments = attachments,
-                focusRequest = focusRequest,
+                focusRequest = focusRequest + messageFocus,
+                chips = chips,
+                onChips = { chips = it },
                 draft = draft,
                 onSent = { scope.launch { follower.scrollToEnd() } },
                 onReleaseTablet = { confirmRelease = true },

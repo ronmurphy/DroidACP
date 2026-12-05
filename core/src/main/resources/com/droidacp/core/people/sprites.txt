@@ -39,7 +39,7 @@
 # The frame shown is worked out from the wall clock alone, so every app shows the same one
 # without talking to the others, with whole numbers only (64-bit):
 #   phase    = fnv1a32 of the person's PlasmaLLM tabId in UTF-8, unsigned (its sessionId
-#              without one): fnv1a32("") = 811c9dc5, ("a") = e40c292c, ("ofr") = b73a9cee
+#              without one): fnv1a32("") = 811c9dc5, ("a") = e40c292c, ("godotproj") = 8990f585
 #   t        = now_ms + phase   (milliseconds since 1970)
 #   frame    = (t * fps / 1000) mod (1 + the number of frame blocks)
 #   blinking = t mod <every ms> < <closed ms>
@@ -699,7 +699,7 @@ kTTTTTTTTTTTTTTTTTTk
 ...kttttttttttttk...
 ...kkkJJJJJJkkk.....
 
-# The paint pose's forearm, hand, brush and stroke (ofr's plan): the brush moves one cell a
+# The paint pose's forearm, hand, brush and stroke (a Godot project's plan): the brush moves one cell a
 # frame along the canvas and leaves the stroke behind it, holds at its end, lifts, jumps
 # back over the start (where the stroke clears), and touches down. Body and head stay still.
 part paint-arm
@@ -1169,7 +1169,7 @@ __Z______
 _Z_______
 ZZZ______
 
-# Thinking: one dot, two, three, over and over (ofr's frames).
+# Thinking: one dot, two, three, over and over (a Godot project's frames).
 sign dots
 fps 2
 grid front 0 0

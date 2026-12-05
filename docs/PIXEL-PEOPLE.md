@@ -173,8 +173,7 @@ people from the same file.
 
 ## Animation
 
-Designed with ofr's Claude (OFR's own text sprites animate the same way), as simple as it
-could be:
+Made to work like a Godot project's text sprites, as simple as it could be:
 
 - **Frames, in `sprites.txt`.** A `part` or `sign` may have `frame` blocks after its grid,
   each the grid's height by its widest row. A frame says only what changes from the one before
@@ -182,7 +181,7 @@ could be:
   `blink <closed ms> <every ms> <eyes...>` closes those eyes for a moment. So far: `sign dots`
   (one dot, two, three, at 2 a second), `sign zzz` (nothing, the small z, then both, at 1 a
   second), `blink 150 4000 open up`, and `part paint-arm` (below).
-- **The painter** (`paint`, 2026-11-29, from ofr's advice): its torso is `torso-point-left`
+- **The painter** (`paint`, 2026-11-29, following a Godot project's sprites): its torso is `torso-point-left`
   without the forearm, and `part paint-arm` draws the forearm, hand, brush and stroke, so `.`
   shows the canvas behind them. 12 frames at 4 a second, a 3 s loop:
   - **0–3:** the brush moves one cell a frame, never more while it touches the canvas, and

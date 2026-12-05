@@ -56,10 +56,10 @@ class PixelAnimationTest {
 
     @Test
     fun aPhaseIsFnv1aOfTheTab() {
-        // The same numbers ofr worked out, for every app's copy.
+        // The same numbers as sprites.txt's example, for every app's copy.
         assertEquals(0x811c9dc5L, PixelPeople.phaseOf(""))
         assertEquals(0xe40c292cL, PixelPeople.phaseOf("a"))
-        assertEquals(0xb73a9ceeL, PixelPeople.phaseOf("ofr"))
+        assertEquals(0x8990f585L, PixelPeople.phaseOf("godotproj"))
         assertEquals(0x497f4093L, PixelPeople.phaseOf("DroidACP"))
         assertEquals(PixelPeople.phaseOf("é"), PixelPeople.phaseOf("é"), "UTF-8")
     }
@@ -83,7 +83,7 @@ class PixelAnimationTest {
 
     @Test
     fun thePainterMovesOnlyTheArmBrushAndStroke() {
-        // ofr's plan: 12 frames at 4 a second (a 3 s loop), the brush one cell a frame along
+        // A Godot project's plan: 12 frames at 4 a second (a 3 s loop), the brush one cell a frame along
         // the canvas, and the body and head never moving.
         assertEquals((0 until 12).toList(), (0 until 12).map { people.moment("paint", it * 250L, 0).frames["part paint-arm"] })
         assertEquals(0, people.moment("paint", 3000, 0).frames["part paint-arm"])

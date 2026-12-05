@@ -82,6 +82,11 @@ import com.droidacp.core.acp.PlasmaLlm
 import com.droidacp.core.people.PixelPeople
 import com.droidacp.core.people.StripPerson
 import com.droidacp.core.people.msgTabs
+import com.droidacp.core.people.offersTabMessages
+import com.droidacp.core.acp.MsgChips
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Checkbox
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -108,6 +113,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.droidacp.core.acp.PlanUse
 import com.droidacp.core.acp.PlanWindow
 import com.droidacp.core.chat.ChatState
@@ -140,14 +152,36 @@ fun Composer(
     onOpenContext: () -> Unit,
     /** "Show labels by the usage bars" (Session settings). */
     usageLabels: Boolean = true,
+    /** The tabs this message goes to, as chips (`/msg` step 2); kept by the chat screen, as a person's menu adds one. */
+    chips: MsgChips = MsgChips(),
+    onChips: (MsgChips) -> Unit = {},
 ) {
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+
+    // The tabs a message can go to: their names for /msg, and their people for the heads.
+    val msgTabs = state.msgTabs()
+    val tabNames = msgTabs.map { it.first }
+    val takesChips = state.offersTabMessages()
+    // A tab that closed loses its chip; not while the tabs are unknown (reconnecting).
+    LaunchedEffect(tabNames) {
+        if (tabNames.isNotEmpty() && !chips.isEmpty()) chips.keepOnly(tabNames).let { if (it != chips) onChips(it) }
+    }
+    /** The text changed: names typed after "/msg" become chips. */
+    fun setField(value: TextFieldValue) {
+        if (!takesChips) {
+            field = value
+            return
+        }
+        val (next, rest) = chips.absorb(value.text, tabNames)
+        field = if (rest == value.text) value else TextFieldValue(rest, TextRange(rest.length))
+        if (next != chips) onChips(next)
+    }
 
     // A reply from a notification that couldn't be sent: put it back here so it isn't lost.
     LaunchedEffect(draft) {
         if (draft != null) {
             val text = if (field.text.isBlank()) draft else field.text.trimEnd() + "\n\n" + draft
-            field = TextFieldValue(text, TextRange(text.length))
+            setField(TextFieldValue(text, TextRange(text.length)))
             actions.draftUsed()
         }
     }
@@ -210,10 +244,22 @@ fun Composer(
     }
 
     // While the agent works, only where a message can go into its turn (protocol 23).
-    val canSend = state.canChat && (!state.busy || state.canSteer) && (field.text.isNotBlank() || attachments.isNotEmpty())
-    val send = {
-        if (canSend && actions.send(field.text.trim())) {
+    // With chips, "/msg a, b: text" (null: nothing to say yet); a command typed in full goes as typed.
+    val outgoing = chips.message(field.text.trim())
+    // A message to tabs is taken even while this tab works (protocol 29).
+    val toTabs = outgoing != null && (state.plasmaLlm?.protocol ?: 0) >= PlasmaLlm.TAB_MESSAGES && PlasmaLlm.isTabMessage(outgoing)
+    // While the agent works, only where a message can go into its turn (protocol 23).
+    val canSend = state.canChat && (!state.busy || state.canSteer || toTabs) &&
+        outgoing != null && (outgoing.isNotBlank() || attachments.isNotEmpty())
+    val send = send@{
+        if (!canSend || outgoing == null) return@send
+        if (toTabs && attachments.isNotEmpty()) {
+            Toast.makeText(context, "Pictures can't go to other tabs. Remove them to send this.", Toast.LENGTH_LONG).show()
+            return@send
+        }
+        if (actions.send(outgoing)) {
             field = TextFieldValue("")
+            if (!chips.isEmpty()) onChips(MsgChips())
             onSent()
         }
     }
@@ -226,9 +272,13 @@ fun Composer(
     } else {
         emptyList()
     }
-    // "/msg plasmaLLM Dr" → the tabs whose names start "Dr" (protocol 29).
-    val msgTabs = if (text.startsWith("/msg ")) state.msgTabs() else emptyList()
-    val msgQuery = PlasmaLlm.msgQuery(text, msgTabs.map { it.first })
+    // "/msg Dr" → the tabs whose names start "Dr" (protocol 29); with chips, only while names
+    // are typed after "/msg" and one is begun.
+    val offered = when {
+        !chips.isEmpty() -> chips.offered(text, tabNames)
+        text.startsWith("/msg ") -> PlasmaLlm.msgQuery(text, tabNames)?.names
+        else -> null
+    }
 
     Surface(tonalElevation = 3.dp) {
         Box(
@@ -250,7 +300,7 @@ fun Composer(
                     onRelease = onReleaseTablet,
                     onOpenTabDesk = actions::openTabDesk,
                 )
-                if (msgQuery != null) {
+                if (offered != null) {
                     Column(Modifier.padding(bottom = 6.dp)) {
                         Text(
                             "Send to which tab?",
@@ -260,11 +310,13 @@ fun Composer(
                         )
                         // Scrolls past about five tabs.
                         Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-                            for (name in msgQuery.names) {
+                            for (name in offered) {
                                 val person = msgTabs.first { it.first == name }.second
                                 TabSuggestion(name, person) {
-                                    val newText = msgQuery.pick(text, name)
-                                    field = TextFieldValue(newText, selection = TextRange(newText.length))
+                                    // Its chip, and the word begun taken out of the text.
+                                    val (next, rest) = chips.pick(text, name)
+                                    onChips(next)
+                                    field = TextFieldValue(rest, selection = TextRange(rest.length))
                                 }
                             }
                         }
@@ -305,7 +357,11 @@ fun Composer(
                     actions = actions,
                     attachments = attachments,
                     field = field,
-                    onFieldChange = { field = it },
+                    onFieldChange = { setField(it) },
+                    chips = chips,
+                    onChips = onChips,
+                    // The To button: only with more than one tab, as in the window.
+                    tabs = if (takesChips && state.canChat) msgTabs else emptyList(),
                     canSend = canSend,
                     onSend = send,
                     focusRequester = focusRequester,
@@ -329,6 +385,10 @@ private fun MessageBox(
     attachments: List<AttachmentThumb>,
     field: TextFieldValue,
     onFieldChange: (TextFieldValue) -> Unit,
+    chips: MsgChips,
+    onChips: (MsgChips) -> Unit,
+    /** The tabs the To button offers, with their people; empty: no To button. */
+    tabs: List<Pair<String, StripPerson>>,
     canSend: Boolean,
     onSend: () -> Unit,
     focusRequester: FocusRequester,
@@ -340,6 +400,14 @@ private fun MessageBox(
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    var toOpen by remember { mutableStateOf(false) }
+    fun focusText() {
+        try {
+            focusRequester.requestFocus()
+        } catch (e: IllegalStateException) {
+            // Not on screen.
+        }
+    }
     Surface(
         shape = RoundedCornerShape(26.dp),
         color = colors.surfaceContainerHigh,
@@ -347,6 +415,19 @@ private fun MessageBox(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {
+            // Above the whole box, so the chips stay in sight while ticking.
+            if (toOpen && tabs.isNotEmpty()) {
+                ToList(tabs, chips, onChips, onClose = {
+                    toOpen = false
+                    focusText()
+                })
+            }
+            if (!chips.isEmpty()) {
+                ToRow(chips.tabs, people = tabs.toMap()) { name ->
+                    onChips(chips.remove(name))
+                    focusText()
+                }
+            }
             if (attachments.isNotEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -373,6 +454,8 @@ private fun MessageBox(
                     placeholder = {
                         Text(
                             when {
+                                // With chips, who it goes to instead of this tab's agent.
+                                state.canChat && !chips.isEmpty() -> "Message to ${chips.tabs.joinToString(", ")}…"
                                 state.canChat -> "Message ${state.agentName}…"
                                 state.replaying -> "Opening the chat…"
                                 state.startingAgent != null -> "Starting ${state.startingAgent?.name}…"
@@ -397,15 +480,25 @@ private fun MessageBox(
                         .weight(1f)
                         .focusRequester(focusRequester)
                         .onPreviewKeyEvent { event ->
-                            // Ctrl+Enter sends (handy with a keyboard cover).
-                            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && event.isCtrlPressed) {
-                                onSend()
-                                true
-                            } else {
-                                false
+                            when {
+                                event.type != KeyEventType.KeyDown -> false
+                                // Ctrl+Enter sends (handy with a keyboard cover).
+                                event.key == Key.Enter && event.isCtrlPressed -> {
+                                    onSend()
+                                    true
+                                }
+                                // Backspace in an empty box takes the last chip (where the keyboard sends it).
+                                event.key == Key.Backspace && field.text.isEmpty() && !chips.isEmpty() -> {
+                                    onChips(chips.remove(chips.tabs.last()))
+                                    true
+                                }
+                                else -> false
                             }
                         },
                 )
+                if (tabs.isNotEmpty()) {
+                    ToButton(active = !chips.isEmpty(), onClick = { toOpen = true })
+                }
                 ActionButton(
                     face = when {
                         listening -> Face.Recording
@@ -812,12 +905,6 @@ internal fun rememberResetClock(plan: PlanUse?): Long {
 /** One tab in /msg's suggestions: its person's head, its name, and whether it gets the message now. */
 @Composable
 private fun TabSuggestion(name: String, person: StripPerson, onPick: () -> Unit) {
-    val sprite = remember(person.look) { headBitmap(person.look) }
-    // A whole number of screen pixels per sprite pixel, about 2 dp each, so its edges stay crisp.
-    val density = LocalDensity.current
-    val perPixel = with(density) { 2.dp.toPx() }.toInt().coerceAtLeast(1)
-    val width = with(density) { (perPixel * PixelPeople.HEAD_WIDTH).toDp() }
-    val height = with(density) { (perPixel * PixelPeople.HEAD_HEIGHT).toDp() }
     val doing = if (person.busy) "working: gets it after its turn" else "idle"
     Row(
         Modifier
@@ -827,10 +914,134 @@ private fun TabSuggestion(name: String, person: StripPerson, onPick: () -> Unit)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(sprite, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.size(width, height))
+        TabHead(person.look)
         Spacer(Modifier.width(10.dp))
         Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.width(8.dp))
         Text(doing, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** A tab's person's head, a whole number of screen pixels per sprite pixel (about 2 dp each), so its edges stay crisp. */
+@Composable
+private fun TabHead(look: com.droidacp.core.people.Look) {
+    val sprite = remember(look) { headBitmap(look) }
+    val density = LocalDensity.current
+    val perPixel = with(density) { 2.dp.toPx() }.toInt().coerceAtLeast(1)
+    val width = with(density) { (perPixel * PixelPeople.HEAD_WIDTH).toDp() }
+    val height = with(density) { (perPixel * PixelPeople.HEAD_HEIGHT).toDp() }
+    Image(sprite, contentDescription = null, filterQuality = FilterQuality.None, modifier = Modifier.size(width, height))
+}
+
+/** "To:" and a chip for each tab the message goes to (`/msg` step 2), at the top of the box. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToRow(tabs: List<String>, people: Map<String, StripPerson>, onRemove: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(start = 14.dp, end = 12.dp, top = 10.dp),
+    ) {
+        Text("To:", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
+        for (name in tabs) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = colors.primary.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.6f)),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+                    people[name]?.let { TabHead(it.look) }
+                    Text(
+                        name,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 6.dp).widthIn(max = 180.dp),
+                    )
+                    IconButton(onClick = { onRemove(name) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Don't send it to $name", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The To button by Send (shown with more than one tab): opens [ToList]. */
+@Composable
+private fun ToButton(active: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (active) colors.primary.copy(alpha = 0.15f) else Color.Transparent,
+        border = BorderStroke(1.dp, if (active) colors.primary.copy(alpha = 0.6f) else colors.outlineVariant),
+        modifier = Modifier.padding(bottom = 8.dp).semantics { contentDescription = "Send this message to other tabs" },
+    ) {
+        Text(
+            "To",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+}
+
+/** Opens a popup above whatever it's placed in, at its end, so it never covers the chips. */
+private object AboveAtEnd : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)), (anchorBounds.top - popupContentSize.height).coerceAtLeast(0))
+    }
+}
+
+/**
+ * The To button's tabs, with ticks, above the message box: a tick adds its chip, leaving the
+ * text as it is. Stays open for more ticks.
+ */
+@Composable
+private fun ToList(tabs: List<Pair<String, StripPerson>>, chips: MsgChips, onChips: (MsgChips) -> Unit, onClose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Popup(popupPositionProvider = AboveAtEnd, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surfaceContainer,
+            tonalElevation = 3.dp,
+            shadowElevation = 6.dp,
+            modifier = Modifier.padding(bottom = 6.dp).widthIn(min = 220.dp, max = 320.dp),
+        ) {
+            Column(Modifier.padding(vertical = 6.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "Send this message to:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                for ((name, person) in tabs) {
+                    val ticked = name in chips.tabs
+                    DropdownMenuItem(
+                        leadingIcon = { Checkbox(checked = ticked, onCheckedChange = null) },
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TabHead(person.look)
+                                Text(name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                                if (person.busy) {
+                                    Text("working", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        },
+                        onClick = { onChips(if (ticked) chips.remove(name) else chips.picked(name)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Keeps a message's chips over a rotation or the app being put away. */
+val MsgChipsSaver = androidx.compose.runtime.saveable.Saver<MsgChips, ArrayList<String>>(
+    save = { ArrayList(it.toSaved()) },
+    restore = { MsgChips.fromSaved(it) },
+)

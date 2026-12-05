@@ -603,7 +603,16 @@ changes go through it, with a version bump. DroidACP's side:
   scrolls past about five, each tab shown by its head only (`PixelPeople.head`: PlasmaLLM's
   `head 4 5`, `eyes open`, `@head` pose cropped to 20×18, so antlers or a crown fit, at a whole
   number of screen pixels per sprite pixel; the user's pick, as in the window). The "Sent to…"
-  line has the typed text quoted under it. A
+  line has the typed text quoted under it. Step 2 (the window's rules, plasmaLLM 6b496bf and
+  faa80f3): `MsgChips` (core/acp) holds the tabs as chips in the box's "To:" row. Names typed
+  after `/msg` become chips (`absorb`), only while `/msg` is being typed; chips from the To
+  button or a person's "Send a Message to …" (`picked`) leave the text alone. While there are
+  chips the list (`offered`) opens only for a name begun after `/msg`. Send sends
+  `/msg a, b: text` (`message`), but a typed `/msg …` or `/all …` goes as typed; chips clear
+  after sending. ChatScreen keeps the chips (rememberSaveable), so the strip's menu can add one
+  and focus the box. Backspace in an empty box takes the last chip only where the key reaches
+  the app (a hardware keyboard): on-screen keyboards keep it, so × is the dependable way. A
+  picture with chips isn't sent (a toast says so). A
   user_message_chunk with `_meta.plasmallm.to` (`{all}` or `{tabs}`) becomes
   `ChatItem.User.to`, its "[To …] " prefix dropped, and UserBubble heads it "You – to …" in
   blue. Step 2 (later): chips in a "To:" row, a To picker, and "Send a message to …" on a

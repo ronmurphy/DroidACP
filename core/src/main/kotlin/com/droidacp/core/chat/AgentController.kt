@@ -980,7 +980,8 @@ class AgentController(
             try {
                 val result = l.client.prompt(sessionId, listOf(AcpClient.textBlock(text)))
                 // What was sent stays here too, under who got it, as a bubble doesn't.
-                val typed = text.lineSequence().first().let { if (it.length > 120) it.take(119) + "…" else it }
+                val names = _state.value.plasmaLlm?.tabs?.mapNotNull { it.name }.orEmpty()
+                val typed = PlasmaLlm.messageOf(text, names).lineSequence().first().let { if (it.length > 120) it.take(119) + "…" else it }
                 noteHere((PlasmaLlm.sentWords(result.meta) ?: "Sent.") + "\n“$typed”", ChatItem.Severity.Info)
             } catch (e: RpcException) {
                 val refused = PlasmaLlm.refusedPrompt(e.plasmaReason)

@@ -156,6 +156,15 @@ object PlasmaLlm {
     /** A message for other tabs (protocol 29): `/msg …` or `/all …`. */
     fun isTabMessage(text: String): Boolean = text.startsWith("/msg ") || text.startsWith("/all ")
 
+    /**
+     * The message itself of a `/msg …` or `/all …` [text], without the command and the tabs'
+     * names ([names], as PlasmaLLM reads them), for the "Sent to…" line's quote.
+     */
+    fun messageOf(text: String, names: List<String>): String = when {
+        text.startsWith("/all ") -> text.removePrefix("/all ").trimStart()
+        else -> MsgChips().absorb(text, names).let { (chips, rest) -> if (chips.isEmpty()) text else rest }
+    }
+
     /** The "Sent to…" line from a session/prompt result's `_meta.plasmallm.sent`. */
     fun sentWords(meta: JsonObject?): String? = meta?.obj("plasmallm")?.obj("sent")?.str("text")?.takeIf { it.isNotBlank() }
 
