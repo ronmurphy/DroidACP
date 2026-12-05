@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -112,6 +113,10 @@ fun PeopleStrip(
     onOpen: (StripPerson) -> Unit,
     onBreak: suspend (tabId: String, onBreak: Boolean) -> String?,
     onClose: (suspend (tabId: String, force: Boolean) -> TabClose)? = null,
+    /** Each person's tab name for /msg (by session), where "Send a Message to …" is offered. */
+    messageNames: Map<String, String> = emptyMap(),
+    /** "Send a Message to …" picked: that tab's chip in the message box. */
+    onMessage: (String) -> Unit = {},
 ) {
     if (people.isEmpty()) return
     val size = pixelPerfect(76.dp)
@@ -164,6 +169,7 @@ fun PeopleStrip(
                     onOpen,
                     onTakeBreak = if (breakRoom && person.tabId != null) ({ setBreak(person, true) }) else null,
                     onClose = closer(person),
+                    message = messageNames[person.sessionId]?.let { name -> name to { onMessage(name) } },
                 )
             }
         }
@@ -188,8 +194,16 @@ fun PeopleStrip(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> Unit, onTakeBreak: (() -> Unit)?, onClose: (() -> Unit)?) {
-    val hasMenu = onTakeBreak != null || onClose != null
+private fun PersonView(
+    person: StripPerson,
+    size: Dp,
+    onOpen: (StripPerson) -> Unit,
+    onTakeBreak: (() -> Unit)?,
+    onClose: (() -> Unit)?,
+    /** The tab's name for /msg and what "Send a Message to …" does; null: not offered. */
+    message: Pair<String, () -> Unit>? = null,
+) {
+    val hasMenu = onTakeBreak != null || onClose != null || message != null
     val phase = remember(person.tabId, person.sessionId) { PixelPeople.phaseOf(person.tabId ?: person.sessionId) }
     val moment = rememberMoment(person.pose, phase)
     // A picture per moment seen (a few for a pose), kept while the pose and look stay.
@@ -275,6 +289,16 @@ private fun PersonView(person: StripPerson, size: Dp, onOpen: (StripPerson) -> U
                     )
                 }
                 HorizontalDivider()
+                if (message != null) {
+                    DropdownMenuItem(
+                        text = { Text("Send a Message to ${message.first}") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            message.second()
+                        },
+                    )
+                }
                 if (onTakeBreak != null) {
                     DropdownMenuItem(
                         text = { Text("Take a break") },
