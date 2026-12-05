@@ -113,6 +113,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.droidacp.core.acp.PlanUse
 import com.droidacp.core.acp.PlanWindow
 import com.droidacp.core.chat.ChatState
@@ -393,6 +400,7 @@ private fun MessageBox(
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    var toOpen by remember { mutableStateOf(false) }
     fun focusText() {
         try {
             focusRequester.requestFocus()
@@ -407,6 +415,13 @@ private fun MessageBox(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {
+            // Above the whole box, so the chips stay in sight while ticking.
+            if (toOpen && tabs.isNotEmpty()) {
+                ToList(tabs, chips, onChips, onClose = {
+                    toOpen = false
+                    focusText()
+                })
+            }
             if (!chips.isEmpty()) {
                 ToRow(chips.tabs, people = tabs.toMap()) { name ->
                     onChips(chips.remove(name))
@@ -439,6 +454,8 @@ private fun MessageBox(
                     placeholder = {
                         Text(
                             when {
+                                // With chips, who it goes to instead of this tab's agent.
+                                state.canChat && !chips.isEmpty() -> "Message to ${chips.tabs.joinToString(", ")}…"
                                 state.canChat -> "Message ${state.agentName}…"
                                 state.replaying -> "Opening the chat…"
                                 state.startingAgent != null -> "Starting ${state.startingAgent?.name}…"
@@ -480,7 +497,7 @@ private fun MessageBox(
                         },
                 )
                 if (tabs.isNotEmpty()) {
-                    ToButton(tabs, chips, onChips, onClosed = ::focusText)
+                    ToButton(active = !chips.isEmpty(), onClick = { toOpen = true })
                 }
                 ActionButton(
                     face = when {
@@ -952,58 +969,72 @@ private fun ToRow(tabs: List<String>, people: Map<String, StripPerson>, onRemove
     }
 }
 
+/** The To button by Send (shown with more than one tab): opens [ToList]. */
+@Composable
+private fun ToButton(active: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (active) colors.primary.copy(alpha = 0.15f) else Color.Transparent,
+        border = BorderStroke(1.dp, if (active) colors.primary.copy(alpha = 0.6f) else colors.outlineVariant),
+        modifier = Modifier.padding(bottom = 8.dp).semantics { contentDescription = "Send this message to other tabs" },
+    ) {
+        Text(
+            "To",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+}
+
+/** Opens a popup above whatever it's placed in, at its end, so it never covers the chips. */
+private object AboveAtEnd : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)), (anchorBounds.top - popupContentSize.height).coerceAtLeast(0))
+    }
+}
+
 /**
- * The To button by Send (shown with more than one tab): the tabs with ticks; a tick adds its
- * chip, leaving the text as it is. Stays open for more ticks.
+ * The To button's tabs, with ticks, above the message box: a tick adds its chip, leaving the
+ * text as it is. Stays open for more ticks.
  */
 @Composable
-private fun ToButton(tabs: List<Pair<String, StripPerson>>, chips: MsgChips, onChips: (MsgChips) -> Unit, onClosed: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun ToList(tabs: List<Pair<String, StripPerson>>, chips: MsgChips, onChips: (MsgChips) -> Unit, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val active = !chips.isEmpty()
-    Box(Modifier.padding(bottom = 8.dp)) {
+    Popup(popupPositionProvider = AboveAtEnd, onDismissRequest = onClose, properties = PopupProperties(focusable = true)) {
         Surface(
-            onClick = { open = true },
-            shape = RoundedCornerShape(50),
-            color = if (active) colors.primary.copy(alpha = 0.15f) else Color.Transparent,
-            border = BorderStroke(1.dp, if (active) colors.primary.copy(alpha = 0.6f) else colors.outlineVariant),
-            modifier = Modifier.semantics { contentDescription = "Send this message to other tabs" },
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surfaceContainer,
+            tonalElevation = 3.dp,
+            shadowElevation = 6.dp,
+            modifier = Modifier.padding(bottom = 6.dp).widthIn(min = 220.dp, max = 320.dp),
         ) {
-            Text(
-                "To",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (active) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            )
-        }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = {
-                open = false
-                onClosed()
-            },
-        ) {
-            Text(
-                "Send this message to:",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
-            for ((name, person) in tabs) {
-                val ticked = name in chips.tabs
-                DropdownMenuItem(
-                    leadingIcon = { Checkbox(checked = ticked, onCheckedChange = null) },
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TabHead(person.look)
-                            Text(name, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 10.dp))
-                            if (person.busy) {
-                                Text("working", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
-                            }
-                        }
-                    },
-                    onClick = { onChips(if (ticked) chips.remove(name) else chips.picked(name)) },
+            Column(Modifier.padding(vertical = 6.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "Send this message to:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
+                for ((name, person) in tabs) {
+                    val ticked = name in chips.tabs
+                    DropdownMenuItem(
+                        leadingIcon = { Checkbox(checked = ticked, onCheckedChange = null) },
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TabHead(person.look)
+                                Text(name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                                if (person.busy) {
+                                    Text("working", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        },
+                        onClick = { onChips(if (ticked) chips.remove(name) else chips.picked(name)) },
+                    )
+                }
             }
         }
     }
