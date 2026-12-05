@@ -1,7 +1,47 @@
 # DroidACP
 
 An Android client for the **[Agent Client Protocol](https://agentclientprotocol.com)** (ACP):
-chat with coding agents from an Android tablet or phone, with a home-screen widget.
+chat with coding agents from an Android phone or tablet, with a home-screen widget.
+
+<table>
+<tr>
+<td align="center" valign="top"><img src="docs/images/phone-diff.png" width="170" alt="The agent's edit of weather.py as a diff: lines taken out in red, lines added in green, under the plan bar, 4 of 4 done."><br><sub>Edits as diffs</sub></td>
+<td align="center" valign="top"><img src="docs/images/phone-done.png" width="170" alt="The finished turn: three edits and the test run as closed cards, the agent's summary, and above the message box a pixel person for each of the computer's three project tabs."><br><sub>Done, and who's doing what</sub></td>
+<td align="center" valign="top"><img src="docs/images/phone-model-switch.png" width="170" alt="A card titled Switch to Sonnet?, with the agent's reason, what each choice costs, and three buttons: Compact now and switch, Switch at the next compaction, Keep Opus at High."><br><sub>A cheaper model, when you choose</sub></td>
+<td align="center" valign="top"><img src="docs/images/phone-chats.png" width="170" alt="The Chats panel: the chat open now, buttons for a new chat or a new tab, the computer's other tabs (one of them Codex), and this folder's chats with stars for bookmarks."><br><sub>Every tab on the computer</sub></td>
+<td align="center" valign="top"><img src="docs/images/phone-dark.png" width="170" alt="The same chat in the dark theme, in Claude's orange: the request, the agent's thinking folded to one line, and its read of weather.py."><br><sub>Dark, in the agent's colours</sub></td>
+</tr>
+</table>
+
+<sub>A staged demo on an Android emulator: PlasmaLLM's test agent on the same small example project as [PlasmaLLM's README](https://github.com/ronmurphy/PlasmaLLM).</sub>
+
+## Why DroidACP
+
+- **Your agents, away from your desk.** Reply, approve or reject what the agent asks
+  for, stop a turn, or start a new chat, from your phone. A notification says when a
+  turn ends or the agent needs you, and its **Reply** answers without opening the app.
+- **You see what it does.** Tool calls show as cards, edits as diffs, with the agent's
+  plan and thinking (the Developer view), or just the conversation and its pictures
+  (the Standard view).
+- **Any ACP agent, with or without a computer.** Claude Code, Codex, Gemini CLI and
+  others on your computer through a bridge of one file, or Claude built into the app
+  (your Anthropic API key) or running in Anthropic's cloud.
+- **A second screen for [PlasmaLLM](https://github.com/ronmurphy/PlasmaLLM).** With
+  PlasmaLLM on your computer, the phone joins its chats over Tailscale with nothing
+  to pair or type but the computer's name. Both screens show the same chat, a pixel
+  person for each project tab shows what its agent is doing (tap one to go there),
+  and `/msg` sends a message to other tabs.
+- **The costs in view.** Bars under the message box show how full the chat is and,
+  with Claude, how much of the plan's 5-hour session and week is used. When the agent
+  suggests a cheaper model, a card lets you switch now, switch at the next compaction
+  (when it costs almost nothing), or keep the one you have.
+- **Hands free when you like.** Speak into the message box, have replies read aloud,
+  or use the home-screen widget, which shows the chat and can ask, stop and approve.
+- **Nothing in between.** No account of its own and no analytics: it talks only to
+  your computer, or to Anthropic with your key, and to GitHub when you check for
+  updates.
+
+## How it connects
 
 It can talk to four kinds of agent:
 
@@ -161,7 +201,8 @@ To reach your computer from outside your home network, use something like
 
 ## Be a second screen for PlasmaLLM
 
-PlasmaLLM is a desktop ACP client for KDE Plasma (Qt). Its **Settings → Phone access**
+[PlasmaLLM](https://github.com/ronmurphy/PlasmaLLM) is a desktop ACP client for KDE
+Plasma (Qt). Its **Settings → Phone access**
 lets DroidACP join the chat open on the computer, over Tailscale: the phone shows that
 chat with its history, and whatever either side types or answers shows on both.
 
@@ -196,7 +237,7 @@ Then:
 DroidACP says it's a companion when it connects, and uses PlasmaLLM's extensions only
 when PlasmaLLM answers in kind; anything else on that port is treated as a plain ACP
 agent. The protocol is described in PlasmaLLM's `docs/companion-protocol.md`
-(DroidACP speaks version 8); DroidACP's side is `core/.../acp/PlasmaLlm.kt`. The bridge
+(DroidACP speaks version 30); DroidACP's side is `core/.../acp/PlasmaLlm.kt`. The bridge
 stays: use it for computers without PlasmaLLM.
 
 ### Letting PlasmaLLM's agent use this tablet (TabDesk)
