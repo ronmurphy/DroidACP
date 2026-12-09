@@ -449,7 +449,19 @@ permission dialog passes `whole = true` and shows them in full. A text box
 shows 6,000 characters in the chat and 100,000 full screen. A command's input
 (`kind` "execute") shows as the agent wrote it, not as JSON (`ToolInput`):
 its description, the command with real line breaks, and every other field
-after it, in cards, the full-screen view and the permission dialog.
+after it, in cards and the full-screen view. Claude Code's fields are
+`command` and `description`, Antigravity's `CommandLine` and `toolSummary`.
+
+The permission dialog (`Dialogs.kt`) scrolls everything between its question
+and its buttons, so the buttons stay on screen whatever the agent sends. A
+command shows the agent's description in bold, then its first 5 lines
+(wrapped ones count) with "Show all N lines"; its other fields fold into
+Details. `CommandRisk` adds two warnings: "Further down: rm, git push…" when
+the folded lines hold a risky word (from the last line shown on, since "…" may
+cut it), and "Runs in X, outside this chat's folder" when the command's
+working folder (`Cwd`, `cwd`, `workdir`) isn't in the chat's. The words are a
+hint, not a check. Other kinds show their title, folded the same way, then
+paths, input and diffs in full.
 
 Leaving a chat for another (`AgentController.leave`) unloads it: a running turn
 is cancelled (not PlasmaLLM's, which is the computer's call), its permission

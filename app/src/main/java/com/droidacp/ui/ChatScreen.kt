@@ -434,7 +434,7 @@ fun ChatScreen(
     val permission = state.permissions.firstOrNull()
     if (permission != null) {
         val tool = state.items.lastOrNull { it is ChatItem.Tool && it.call.id == permission.toolCallId } as? ChatItem.Tool
-        PermissionDialog(permission, tool?.call, onAnswer = { optionId -> actions.answerPermission(permission.requestId, optionId) })
+        PermissionDialog(permission, tool?.call, state.folder, onAnswer = { optionId -> actions.answerPermission(permission.requestId, optionId) })
     }
     if (settingsOpen) SessionSettingsSheet(state, actions, developer, historyLimit, showOnTabDesk, usageLabels, atContext = settingsAtContext, onDismiss = { settingsOpen = false })
     if (state.todo != null) TodoSheet(state, actions, onDismiss = actions::closeTodo)

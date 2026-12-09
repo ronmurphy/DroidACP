@@ -3,6 +3,7 @@
 package com.droidacp.ui
 
 import androidx.compose.foundation.clickable
+import com.droidacp.core.chat.CommandRisk
 import com.droidacp.core.chat.ToolInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.setValue
@@ -65,7 +66,7 @@ import kotlinx.coroutines.flow.first
  * answer with one of them. "Cancel the turn" (null) stops the turn, which answers it "cancelled".
  */
 @Composable
-fun PermissionDialog(permission: PendingPermission, call: ToolCall?, onAnswer: (String?) -> Unit) {
+fun PermissionDialog(permission: PendingPermission, call: ToolCall?, chatFolder: String?, onAnswer: (String?) -> Unit) {
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
@@ -84,7 +85,7 @@ fun PermissionDialog(permission: PendingPermission, call: ToolCall?, onAnswer: (
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PermissionBody(permission, call)
+                    PermissionBody(permission, call, chatFolder)
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (option in permission.options) {
@@ -105,15 +106,25 @@ fun PermissionDialog(permission: PendingPermission, call: ToolCall?, onAnswer: (
 /**
  * What the agent asks to do. A command shows the agent's own few words about it (Claude's
  * `description`, Antigravity's `toolSummary`) and its first [FOLDED_LINES] lines, the rest
- * on a tap; its other fields (working folder, timeouts) fold into Details. Anything else
+ * on a tap, with a warning when the folded lines hold a risky word ([CommandRisk]); its
+ * working folder shows when it's outside [chatFolder], and its other fields (timeouts…)
+ * fold into Details. Anything else
  * shows its title (folded the same way), paths, input and diffs, as before.
  */
 @Composable
-private fun PermissionBody(permission: PendingPermission, call: ToolCall?) {
+private fun PermissionBody(permission: PendingPermission, call: ToolCall?, chatFolder: String?) {
     val command = remember(call?.kind, call?.rawInput) { call?.let { ToolInput.commandOf(it.kind, it.rawInput) } }
     if (command != null) {
         command.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold) }
-        FoldedText(command.command, mono = true)
+        val folder = command.other.firstOrNull { it.first in CommandRisk.FOLDER_KEYS }?.second
+        CommandRisk.outside(folder, chatFolder)?.let { outside ->
+            Text(
+                "⚠ Runs in $outside, outside this chat's folder",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        FoldedText(command.command, mono = true, warn = true)
         val paths = call!!.locations.map { it.path }.distinct()
         if (command.other.isNotEmpty() || paths.isNotEmpty()) {
             var details by rememberSaveable(permission.requestId) { mutableStateOf(false) }
@@ -156,9 +167,14 @@ private const val FOLDED_LINES = 5
  * it in place. Short text shows whole, with no link. [mono]: a command, in a tinted box.
  */
 @Composable
-private fun FoldedText(text: String, mono: Boolean) {
+private fun FoldedText(text: String, mono: Boolean, warn: Boolean = false) {
     var open by rememberSaveable(text) { mutableStateOf(false) }
     var overflows by remember(text) { mutableStateOf(false) }
+    // Where the folded part starts: from the last line shown, since its end may be cut by "…".
+    var hiddenFrom by remember(text) { mutableStateOf<Int?>(null) }
+    val risks = remember(text, hiddenFrom, warn) {
+        if (warn) hiddenFrom?.let { CommandRisk.words(text.substring(it)) }.orEmpty() else emptyList()
+    }
     val lines = remember(text) { text.lines().size }
     val shown: @Composable () -> Unit = {
         Text(
@@ -168,7 +184,12 @@ private fun FoldedText(text: String, mono: Boolean) {
             fontWeight = if (mono) null else FontWeight.Medium,
             maxLines = if (open) Int.MAX_VALUE else FOLDED_LINES,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (!open) overflows = it.hasVisualOverflow },
+            onTextLayout = {
+                if (!open) {
+                    overflows = it.hasVisualOverflow
+                    hiddenFrom = if (it.hasVisualOverflow) it.getLineStart((it.lineCount - 1).coerceAtLeast(0)) else null
+                }
+            },
             modifier = if (mono) Modifier.padding(10.dp) else Modifier,
         )
     }
@@ -185,6 +206,13 @@ private fun FoldedText(text: String, mono: Boolean) {
                 else -> "▾  Show all"
             },
         ) { open = !open }
+    }
+    if (!open && risks.isNotEmpty()) {
+        Text(
+            "⚠ Further down: ${risks.joinToString(", ")}",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 
