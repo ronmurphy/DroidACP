@@ -329,7 +329,10 @@ The link is TabDesk's `docs/people-link.md` (version 1). DroidACP's side is
 - **Long tool cards start closed** (over about 20 lines): the header says how long ("120 lines", or
   "+12 −3" for an edit), and a tap opens them full screen, with lines wrapped or scrolling sideways.
   Lines over 2,000 characters (minified code, say) are cut in the chat; the permission dialog
-  always shows everything. Commands show as the agent wrote them, with real line breaks, not as JSON
+  shows them whole. Commands show as the agent wrote them, with real line breaks, not as JSON
+- **Long commands fold in the permission dialog**: the agent's few words about it, its first 5 lines and
+  "Show all", with a warning when the folded lines hold something like `rm`, `sudo` or `git push`, or when
+  it runs outside the chat's folder. The Allow and Reject buttons always stay on screen
 - **Two views**, under the gear at the top of the chat, for every agent on the device:
   **Developer** shows everything above (tool calls, thinking, plans); **Standard** shows just the
   conversation and its pictures (a tool's screenshot or image shows on its own, without its card),

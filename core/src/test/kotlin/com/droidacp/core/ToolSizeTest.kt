@@ -77,4 +77,13 @@ class ToolSizeTest {
         val call = ToolCall(id = "5", title = "python3", kind = "execute", rawInput = raw)
         assertEquals(5, ToolSize.detailLines(call))
     }
+
+    @Test
+    fun antigravitysCommandAndSummaryAreFound() {
+        val raw = """{"CommandLine": "ls -la\npwd", "Cwd": "/home/u", "WaitMsBeforeAsync": 10000, "toolSummary": "List the folder"}"""
+        val c = ToolInput.command(raw)!!
+        assertEquals("ls -la\npwd", c.command)
+        assertEquals("List the folder", c.description)
+        assertEquals(listOf("Cwd" to "/home/u", "WaitMsBeforeAsync" to "10000"), c.other)
+    }
 }
