@@ -4,6 +4,7 @@ import com.droidacp.core.acp.AcpClient
 import com.droidacp.core.acp.AcpClientHandler
 import com.droidacp.core.acp.ConfigOption
 import com.droidacp.core.acp.ConnectionRefusedException
+import com.droidacp.core.acp.ServiceUnavailableException
 import com.droidacp.core.acp.ContentBlock
 import com.droidacp.core.acp.HistoryPage
 import com.droidacp.core.acp.ModelSwitch
@@ -120,6 +121,8 @@ class AgentController(
     private val clientVersion: String,
     private val tablet: Tablet? = null,
     private val reconnectDelaysMs: List<Long> = RECONNECT_DELAYS_MS,
+    /** A phone's waits before trying again when the other end was busy (HTTP 503), each once. */
+    private val busyDelaysMs: List<Long> = BUSY_DELAYS_MS,
     /** Another tab's progress line goes from the tablet's notification after this long without a new one. */
     private val progressTimeoutMs: Long = PROGRESS_TIMEOUT_MS,
     /** How long after a turn's end a message PlasmaLLM kept for it may take to come as a prompt. */
@@ -814,10 +817,15 @@ class AgentController(
         }
     }
 
-    /** Wait, then connect again to the same agent and chat: the tablet should stay reachable. */
-    private fun scheduleReconnect(profile: Profile) {
+    /**
+     * Wait, then connect again to the same agent and chat: the tablet should stay reachable.
+     * [busy]: the other end was busy (HTTP 503), so a phone tries again too, after each of
+     * [busyDelaysMs] once.
+     */
+    private fun scheduleReconnect(profile: Profile, busy: Boolean = false) {
         if (userDisconnected) return
-        val wait = reconnectDelaysMs[minOf(retries, reconnectDelaysMs.size - 1)]
+        val delays = if (busy) busyDelaysMs else reconnectDelaysMs
+        val wait = delays[minOf(retries, delays.size - 1)]
         retries++
         _state.update { it.copy(reconnecting = true) }
         retry = appScope.launch {
@@ -825,7 +833,7 @@ class AgentController(
             val s = _state.value
             val current = s.profile
             // The user disconnected, something else connected meanwhile, or the setting went off.
-            if (userDisconnected || link != null || current?.id != profile.id || !current.offersTablet) {
+            if (userDisconnected || link != null || current?.id != profile.id || !(busy || current.offersTablet)) {
                 _state.update { it.copy(reconnecting = false) }
                 return@launch
             }
@@ -1391,9 +1399,14 @@ class AgentController(
             savedWhileConnected = null
             // The tablet's relay needs the connection: make it again by itself, unless the other
             // end refused it (a rejected token, an invalid address), which trying again won't change.
-            val again = current != null && current.id == profile.id && current.offersTablet && tablet != null &&
-                error !is ConnectionRefusedException && !userDisconnected
-            val wasRetrying = retries > 0
+            val sameAgent = current != null && current.id == profile.id && !userDisconnected
+            val forTablet = sameAgent && current!!.offersTablet && tablet != null
+            // Busy (HTTP 503: PlasmaLLM couldn't check the device with Tailscale in time): a phone
+            // tries again too, a few times soon, then stops and says why.
+            val busyAgain = sameAgent && !forTablet && error is ServiceUnavailableException && retries < BUSY_DELAYS_MS.size
+            val again = (forTablet && error !is ConnectionRefusedException) || busyAgain
+            // Only a tablet's retries end in an alert: a phone's few are only for connecting.
+            val wasRetrying = retries > 0 && forTablet
             _state.update {
                 it.copy(
                     status = ConnectionStatus.Failed(reason),
@@ -1416,7 +1429,7 @@ class AgentController(
             // A drop it recovers from by itself needs no alert (the ongoing notification says it's
             // connecting again); one it gives up on does, also after reconnecting for a while.
             if ((wasConnected || wasRetrying) && !again) _events.tryEmit(AgentEvent.ConnectionLost(_state.value.agentName, reason))
-            if (again) scheduleReconnect(current!!) else retries = 0
+            if (again) scheduleReconnect(current!!, busy = busyAgain) else retries = 0
         }
 
         private suspend fun initialize() {
@@ -2190,10 +2203,13 @@ class AgentController(
          */
         const val WAITING_GRACE_MS = 5_000L
 
-        /** The waits before connecting again by itself, growing; the last one repeats. */
         /** PlasmaLLM sends progress at most once a second; this long without one, another tab's copy is over. */
         const val PROGRESS_TIMEOUT_MS = 5_000L
 
+        /** A phone's waits when the other end was busy (HTTP 503), each once; then it stops and says why. */
+        val BUSY_DELAYS_MS = listOf(2_000L, 5_000L, 10_000L)
+
+        /** The waits before connecting again by itself, growing; the last one repeats. */
         val RECONNECT_DELAYS_MS = listOf(2_000L, 5_000L, 10_000L, 30_000L, 60_000L, 120_000L, 300_000L)
 
         /** Convenience for tests and simple setups: bridge agents only. */

@@ -79,6 +79,7 @@ class TabletRelayTest {
         tablet: Boolean = true,
         held: Boolean = false,
         reconnect: List<Long> = listOf(60_000L),
+        busy: List<Long> = AgentController.BUSY_DELAYS_MS,
         progressTimeout: Long = AgentController.PROGRESS_TIMEOUT_MS,
         configure: FakePlasmaLlm.() -> Unit = { protocol = 7 },
     ) = AgentController(
@@ -86,6 +87,7 @@ class TabletRelayTest {
         "test",
         tablet = Tablet(tabdesk, SERVER_ID, held) { savedHolds += it }.takeIf { tablet },
         reconnectDelaysMs = reconnect,
+        busyDelaysMs = busy,
         progressTimeoutMs = progressTimeout,
     ) { _, listener ->
         FakePlasmaLlm(listener).apply(configure).also { hosts += it }
@@ -1083,6 +1085,40 @@ class TabletRelayTest {
         delay(300)
         assertEquals(2, hosts.size, "no more tries after a refusal")
         assertEquals(1, events.count { it is com.droidacp.core.chat.AgentEvent.ConnectionLost }, "one alert, when it gave up: $events")
+    }
+
+    @Test
+    fun aPhoneTriesAgainWhenPlasmaLlmIsBusy() = runBlocking {
+        // No tablet: a phone. Busy (HTTP 503) twice, then in.
+        val c = controller(tablet = false, busy = listOf(50L, 50L, 50L)) { protocol = 7; busy = hosts.size < 2 } // counted before this one joins
+        c.connect(profile)
+        waitUntil("a third connection") { hosts.size == 3 }
+        c.joined("chat-a")
+        assertTrue(c.state.value.isConnected)
+    }
+
+    @Test
+    fun aPhoneStopsAfterThreeBusyAnswersAndSaysWhy() = runBlocking {
+        val c = controller(tablet = false, busy = listOf(50L, 50L, 50L)) { protocol = 7; busy = true }
+        val events = CopyOnWriteArrayList<com.droidacp.core.chat.AgentEvent>()
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { c.events.collect { events += it } }
+        c.connect(profile)
+        waitUntil("the first try and three more") { hosts.size == 4 }
+        val end = c.waitFor("giving up") { it.status is com.droidacp.core.chat.ConnectionStatus.Failed && !it.reconnecting }
+        delay(300)
+        assertEquals(4, hosts.size, "no more tries after three")
+        assertEquals("Try again.", (end.status as com.droidacp.core.chat.ConnectionStatus.Failed).reason)
+        assertTrue(events.none { it is com.droidacp.core.chat.AgentEvent.ConnectionLost }, "only connecting: no alert ($events)")
+    }
+
+    @Test
+    fun aPhoneDoesntTryAgainAfterAnotherFailure() = runBlocking {
+        val c = controller(tablet = false, busy = listOf(50L)) { protocol = 7; refuse = true }
+        c.connect(profile)
+        c.waitFor("the failure") { it.status is com.droidacp.core.chat.ConnectionStatus.Failed }
+        delay(300)
+        assertEquals(1, hosts.size)
+        assertFalse(c.state.value.reconnecting)
     }
 
     @Test

@@ -856,6 +856,13 @@ reads only their envelope; TabDesk decides what's allowed.
   it recovers from raises no alert; one it gives up on does. An edit of the agent saved
   while connected is used from the next connection on, a reconnect too. Disconnect
   while a reconnect waits ends the failed connection as `Disconnected`.
+- **Busy (HTTP 503, protocol 36).** PlasmaLLM answers the upgrade with 503 and
+  `{"error": "…"}` when Tailscale couldn't check the device in time (before, a 403).
+  `WebSocketTransport` shows the other end's `error` as the reason, for any HTTP
+  answer (up to 200 characters; else "HTTP 503 …" or "The bridge rejected the token"),
+  and ends a 503 with `ServiceUnavailableException`. A device without the tablet (a
+  phone) then tries again after 2 s, 5 s and 10 s (`BUSY_DELAYS_MS`), then stops with
+  the reason and no alert; one with the tablet keeps its own schedule above.
 - **After a reboot** (plan D15). `AfterReboot.change` decides from the state which agent
   to connect after a reboot: one that uses the tablet while its connection is wanted
   (connecting, connected or waiting to reconnect). Another agent, or Disconnect, forgets

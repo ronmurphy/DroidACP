@@ -1085,10 +1085,15 @@ class FakePlasmaLlm(private val listener: TransportListener) : Transport {
     @Volatile
     var refuseForGood = false
 
+    /** PlasmaLLM is busy (HTTP 503: Tailscale didn't answer in time), so trying again soon may work. */
+    @Volatile
+    var busy = false
+
     override fun connect() {
         executor.execute {
             when {
                 refuseForGood -> listener.onClosed("rejected (HTTP 403)", com.droidacp.core.acp.ConnectionRefusedException("rejected (HTTP 403)"))
+                busy -> listener.onClosed("Try again.", com.droidacp.core.acp.ServiceUnavailableException("Try again."))
                 refuse -> listener.onClosed("refused", null)
                 else -> listener.onOpen()
             }

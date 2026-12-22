@@ -80,6 +80,7 @@ import com.droidacp.core.chat.ChatBookmarks
 import com.droidacp.core.chat.ChatItem
 import com.droidacp.core.chat.ChatState
 import com.droidacp.core.chat.ChatView
+import com.droidacp.core.chat.ProfileKind
 import com.droidacp.core.chat.TabClose
 import com.droidacp.core.chat.TabProblem
 import com.droidacp.core.acp.PlasmaAgent
@@ -372,7 +373,7 @@ fun ChatScreen(
 
             when {
                 state.items.isEmpty() && status is ConnectionStatus.Connecting -> CenterMessage(connectingText(state), progress = true)
-                state.items.isEmpty() && status is ConnectionStatus.Failed -> ConnectionError(status.reason, actions)
+                state.items.isEmpty() && status is ConnectionStatus.Failed -> ConnectionError(status.reason, state.profile?.kind, actions)
                 state.authRequired -> AuthPanel(state, actions)
                 // A chat's history arrives one message at a time: it's built out of sight, and
                 // the list shows once, at its end, instead of racing past as it fills.
@@ -820,7 +821,7 @@ private fun EmptyChat(state: ChatState) {
 }
 
 @Composable
-private fun ConnectionError(reason: String, actions: ChatActions) {
+private fun ConnectionError(reason: String, kind: ProfileKind?, actions: ChatActions) {
     Column(
         Modifier
             .fillMaxSize()
@@ -833,8 +834,15 @@ private fun ConnectionError(reason: String, actions: ChatActions) {
         Text(reason, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Check that acp-bridge is running on the other computer, that the address and token match, " +
-                "and that this tablet can reach it (same Wi-Fi or Tailscale).",
+            when (kind) {
+                ProfileKind.PlasmaLlm ->
+                    "Check that Plasma LLM is running on the computer with Settings → Phone access on, " +
+                        "and that this device is signed in to the same Tailscale account."
+                ProfileKind.Local, ProfileKind.Cloud -> "Check the API key and this device's connection."
+                else ->
+                    "Check that acp-bridge is running on the other computer, that the address and token match, " +
+                        "and that this device can reach it (same Wi-Fi or Tailscale)."
+            },
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,5 +1,8 @@
 package com.droidacp.core.acp
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -85,13 +88,21 @@ class WebSocketTransport(
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     val code = response?.code
-                    val reason = when (code) {
-                        null -> t.message ?: t.javaClass.simpleName
-                        401, 403 -> "$refused (HTTP $code)"
+                    // The other end's own words, when it says why (PlasmaLLM: `{"error": "…"}`).
+                    val said = response?.let(::errorOf)
+                    val reason = when {
+                        code == null -> t.message ?: t.javaClass.simpleName
+                        said != null -> said
+                        code == 401 || code == 403 -> "$refused (HTTP $code)"
                         else -> "HTTP $code ${response.message}".trim()
                     }
-                    // Refused (a 4xx): connecting again would be refused again.
-                    finish(reason, if (code != null && code in 400..499) ConnectionRefusedException(reason, t) else t)
+                    // Refused (a 4xx): connecting again would be refused again. A 503: busy, try again soon.
+                    val error = when {
+                        code != null && code in 400..499 -> ConnectionRefusedException(reason, t)
+                        code == 503 -> ServiceUnavailableException(reason, t)
+                        else -> t
+                    }
+                    finish(reason, error)
                 }
             },
         )
@@ -116,6 +127,17 @@ class WebSocketTransport(
         inbox.shutdown()
     }
 
+    /** The `error` of a JSON body such as `{"error": "…"}`, at most [MAX_ERROR] characters; null if there's none. */
+    private fun errorOf(response: Response): String? = try {
+        // Read here: OkHttp closes the response after onFailure.
+        val body = response.peekBody(16 * 1024).string()
+        ((Json.parseToJsonElement(body) as? JsonObject)?.get("error") as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.trim()?.ifEmpty { null }
+            ?.let { if (it.length > MAX_ERROR) it.take(MAX_ERROR - 1).trimEnd() + "…" else it }
+    } catch (e: Exception) {
+        null
+    }
+
     private fun describeClose(code: Int, reason: String): String = when {
         reason.isNotBlank() -> reason
         code == 1000 -> "Connection closed"
@@ -123,6 +145,9 @@ class WebSocketTransport(
     }
 
     companion object {
+        /** The most of the other end's own words shown as the reason. */
+        private const val MAX_ERROR = 200
+
         /** One shared HTTP client. Pings keep NATs open and detect dead connections. */
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

@@ -1,5 +1,7 @@
 package com.droidacp.core
 
+import com.droidacp.core.acp.ConnectionRefusedException
+import com.droidacp.core.acp.ServiceUnavailableException
 import com.droidacp.core.acp.TransportListener
 import com.droidacp.core.acp.WebSocketTransport
 import okhttp3.OkHttpClient
@@ -15,6 +17,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -93,5 +96,65 @@ class WebSocketTransportTest {
         assertEquals("bye", listener.closed.get(5, TimeUnit.SECONDS))
         assertEquals(3, listener.closedAfter.get(), "every message came before the end")
         assertTrue(listener.heard.size == 3)
+    }
+
+    /** How the connection ended: the reason and the error. */
+    private class Ending : TransportListener {
+        val ended = CompletableFuture<Pair<String, Throwable?>>()
+        override fun onOpen() {}
+        override fun onMessage(text: String) {}
+        override fun onClosed(reason: String, error: Throwable?) {
+            ended.complete(reason to error)
+        }
+    }
+
+    /** The other end answers the upgrade with [response] instead. */
+    private fun answer(response: MockResponse): Pair<String, Throwable?> {
+        server.enqueue(response)
+        server.start()
+        val listener = Ending()
+        WebSocketTransport(OkHttpClient(), server.url("/").toString().replaceFirst("http", "ws"), "t", listener).connect()
+        return listener.ended.get(5, TimeUnit.SECONDS)
+    }
+
+    private fun json(code: Int, body: String) =
+        MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
+
+    @Test
+    fun aBusyAnswerSaysPlasmaLlmsOwnWordsAndCanBeTriedAgain() {
+        val words = "Plasma LLM couldn't check this device with Tailscale just now. Try again."
+        val (reason, error) = answer(json(503, """{"error":"$words"}"""))
+        assertEquals(words, reason)
+        assertIs<ServiceUnavailableException>(error)
+        assertFalse(error is ConnectionRefusedException)
+    }
+
+    @Test
+    fun aRefusalSaysPlasmaLlmsOwnWordsAndIsForGood() {
+        val words = "Plasma LLM only lets in devices signed in to the same Tailscale account."
+        val (reason, error) = answer(json(403, """{"error":"$words"}"""))
+        assertEquals(words, reason)
+        assertIs<ConnectionRefusedException>(error)
+    }
+
+    @Test
+    fun aBusyAnswerWithoutABodyKeepsTheHttpWords() {
+        val (reason, error) = answer(MockResponse().setResponseCode(503))
+        assertTrue(reason.startsWith("HTTP 503"), reason)
+        assertIs<ServiceUnavailableException>(error)
+    }
+
+    @Test
+    fun aRefusalWithoutJsonKeepsTheUsualWords() {
+        val (reason, error) = answer(MockResponse().setResponseCode(403).setBody("<html>Forbidden</html>"))
+        assertEquals("The bridge rejected the token (HTTP 403)", reason)
+        assertIs<ConnectionRefusedException>(error)
+    }
+
+    @Test
+    fun longWordsAreCutShort() {
+        val (reason, _) = answer(json(503, """{"error":"${"a".repeat(500)}"}"""))
+        assertEquals(200, reason.length)
+        assertTrue(reason.endsWith("…"))
     }
 }
