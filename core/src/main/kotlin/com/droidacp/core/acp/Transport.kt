@@ -16,6 +16,13 @@ interface TransportListener {
 class ConnectionRefusedException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
+ * The `error` of [TransportListener.onClosed] when the other end answered HTTP 503: busy for a
+ * moment, so trying again soon may work. PlasmaLLM answers so when Tailscale couldn't check
+ * the device in time (companion protocol 36).
+ */
+class ServiceUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
  * A two-way pipe that carries JSON-RPC messages, one whole message per call.
  *
  * ACP doesn't care how the messages travel. DroidACP has two transports:
