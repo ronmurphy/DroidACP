@@ -689,7 +689,10 @@ changes go through it, with a version bump. DroidACP's side:
   - folded to one line (`ToldFold`, ui/AppMessages.kt), a tap opening its words: the
     warnings at 80% of the chat's compaction point or of the Claude plan's 5-hour session
     or week (its item 45: `CONTEXT`, `[From Plasma LLM] This chat's context is at about `,
-    and `PLAN`, `[From Plasma LLM] The Claude plan's `), the code map's answer to the
+    and `PLAN`, `[From Plasma LLM] The Claude plan's `), that Linux stopped a program of the
+    agent's for its memory (from 2026-12-28: `MEMORY`, `[From Plasma LLM] Linux stopped a
+    program `, after the others when due together, "a program ran out of memory and was
+    stopped" in the line), the code map's answer to the
     agent's second search for a name (its item 56: `SEARCH`, `[From Plasma LLM] You
     searched for `) and the tour (`TOUR`, `[Welcome to Plasma LLM] `). `PlasmaNote.line`
     gives the window's words after the badge: "told the agent: this chat is 84% full ·
