@@ -397,7 +397,8 @@ object PlasmaLlm {
  * them (docs/companion-protocol.md, "How PlasmaLLM shows its own messages"): shown with its
  * "Plasma LLM" badge, never as the user's, even when they went in while the agent worked.
  * [folded] ones are one line ([line]) that opens on a tap: its warnings past 80% (the chat's
- * context, the Claude plan's 5-hour session or week), the code map's answer to the agent's second
+ * context, the Claude plan's 5-hour session or week) and that Linux stopped a program of the
+ * agent's for its memory (from 2026-12-28; after the others when due together), the code map's answer to the agent's second
  * search for a name, and the tour an agent new to the project gets. The rest (a wake-up, the
  * message after restart_app, the scheduled restart's) show whole, "sent automatically".
  * blast_radius's is [BlastReport]'s, with its own card.
@@ -405,6 +406,7 @@ object PlasmaLlm {
 enum class PlasmaNote(val prefix: String, val folded: Boolean = true) {
     CONTEXT("[From Plasma LLM] This chat's context is at about "),
     PLAN("[From Plasma LLM] The Claude plan's "),
+    MEMORY("[From Plasma LLM] Linux stopped a program "),
     SEARCH("[From Plasma LLM] You searched for "),
     TOUR("[Welcome to Plasma LLM] "),
     WAKE("Plasma LLM woke you, as you asked with wake_me", folded = false),
@@ -415,7 +417,7 @@ enum class PlasmaNote(val prefix: String, val folded: Boolean = true) {
 
     /** The folded line after the badge, as the window has it ("told the agent: this chat is 92% full"); null if it isn't folded. */
     fun line(text: String): String? = when (this) {
-        CONTEXT, PLAN -> usageLine(text)
+        CONTEXT, PLAN, MEMORY -> usageLine(text)
         SEARCH -> searchLine(text)
         TOUR -> "gave the agent a short tour"
         WAKE, RESTART, OTHER -> null
@@ -428,6 +430,7 @@ enum class PlasmaNote(val prefix: String, val folded: Boolean = true) {
         // As PlasmaLLM's window reads them (usageFacts in its utils.js).
         private val chatShare = Regex("This chat's context is at about \\S+ tokens, (\\d+)% of the way to ")
         private val planShare = Regex("The Claude plan's (.+?) is at (\\d+)%")
+        private const val MEMORY_STOP = "Linux stopped a program "
 
         // The code map's answer, as the window reads it (searchFacts in its utils.js): "`save_store`
         // (def) is defined at store.py:1-2 and used 3 times in 2 files: app.py, cli.py (by name)."
@@ -452,11 +455,12 @@ enum class PlasmaNote(val prefix: String, val folded: Boolean = true) {
             return if (note == SEARCH) "Plasma LLM gave the agent $line" else "Plasma LLM $line"
         }
 
-        /** The chat's share, then each of the plan's windows, so both show when one message has both. */
+        /** The chat's share, then each of the plan's windows, then a program stopped for its memory: all that one message has. */
         private fun usageLine(text: String): String {
             val facts = buildList {
                 chatShare.find(text)?.let { add("this chat is ${it.groupValues[1]}% full") }
                 planShare.findAll(text).forEach { add("the plan's ${it.groupValues[1]} is at ${it.groupValues[2]}%") }
+                if (MEMORY_STOP in text) add("a program ran out of memory and was stopped")
             }
             return if (facts.isEmpty()) "told the agent about its usage" else "told the agent: " + facts.joinToString(" · ")
         }

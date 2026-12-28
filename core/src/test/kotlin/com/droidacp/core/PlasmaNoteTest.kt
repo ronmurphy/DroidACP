@@ -75,6 +75,31 @@ class PlasmaNoteTest {
         assertEquals("This chat's context is nearly full.", PlasmaNote.title("[From Plasma LLM] This chat's context is nearly full."))
     }
 
+    // As PlasmaLLM's agentusage.cpp writes it (from 2026-12-28), when Linux stopped a program the agent started.
+    private val memory = "Linux stopped a program started from this chat because memory ran out (exit code 137, \"Killed\"). You and " +
+        "everything you start may use 12 GB together, and all agents 21 GB, so one mistake can't take down the computer and the " +
+        "other tabs. Find out why it needed that much before you run it again: a size read wrongly, say, or too many programs at once."
+
+    @Test
+    fun aProgramStoppedForItsMemoryFoldsToo() {
+        val alone = "[From Plasma LLM] $memory"
+        assertEquals(PlasmaNote.MEMORY, PlasmaNote.of(alone))
+        assertTrue(PlasmaNote.MEMORY.folded)
+        assertEquals("Plasma LLM told the agent: a program ran out of memory and was stopped", PlasmaNote.title(alone))
+        assertEquals(memory, PlasmaNote.MEMORY.body(alone))
+        // Due with a warning, it's one message with the memory part last.
+        val withContext = "$context $memory"
+        assertEquals(PlasmaNote.CONTEXT, PlasmaNote.of(withContext))
+        assertEquals("Plasma LLM told the agent: this chat is 80% full · a program ran out of memory and was stopped", PlasmaNote.title(withContext))
+        val withPlan = "$plan $memory"
+        assertEquals(PlasmaNote.PLAN, PlasmaNote.of(withPlan))
+        assertEquals("Plasma LLM told the agent: the plan's 5-hour session is at 81% · a program ran out of memory and was stopped", PlasmaNote.title(withPlan))
+        // Steered into the turn, it's the app's line, not the user's bubble.
+        val state = steered(plasma, alone)
+        assertEquals(PlasmaNote.MEMORY, (state.items.single() as ChatItem.User).plasmaNote)
+        assertEquals(listOf(ChatDigest.Row(ChatDigest.Kind.Note, "Plasma LLM told the agent: a program ran out of memory and was stopped")), ChatDigest.rows(state.items))
+    }
+
     @Test
     fun evenInPieces() {
         val start = steered(plasma, context.take(10))
